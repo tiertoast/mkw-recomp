@@ -237,3 +237,7 @@ int64_t plat_threads_cpu_ns_named(const char *name) {
     vm_deallocate(mach_task_self(), (vm_address_t)threads, count * sizeof *threads);
     return sum;
 }
+
+// ---- added with upstream 0.1.18 (platform.h): real time is Linux's (RealtimeKit); HIGHEST is the way here
+int plat_thread_realtime(void) { return 0; }
+void plat_thread_realtime_end(void) {}

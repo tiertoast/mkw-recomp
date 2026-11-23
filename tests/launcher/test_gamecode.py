@@ -27,6 +27,9 @@ outcome = plan[min(n, len(plan) - 1)]
 if outcome == "ice":
     sys.stderr.write("Stack dump:\\n0. Program arguments: clang\\nPLEASE submit a bug report\\nFILES TO THE BUG REPORT:\\n")
     sys.exit(1)
+if outcome == "cache":
+    sys.stderr.write("error: unable to build: checking cache failed: manifest_create Unexpected\\n")
+    sys.exit(1)
 if outcome == "error":
     sys.stderr.write("main_0001.c:1:1: error: unknown type name 'uint6'\\n")
     sys.exit(1)
@@ -55,6 +58,39 @@ def test_crash_retried_once(tmp_path: Path, capsys: pytest.CaptureFixture[str], 
     assert stamp.is_file() == ok
     if plan.startswith("ice"):
         assert "Program arguments" in capsys.readouterr().err  # the crash's head, which the 300-character tail lost
+
+
+def test_zig_cache_failure_says_what_to_do(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """#406: zig's own "checking cache failed" (its cache folder on a drive it cannot use) told the
+    player nothing; the message names the cause and the way out, and the compile is not retried."""
+    cache = str(tmp_path / "player cache")
+    monkeypatch.setenv("ZIG_GLOBAL_CACHE_DIR", cache)
+    err, n, stamp = compile_with(tmp_path, "cache")
+    assert n == 1
+    assert not stamp.is_file()
+    assert "cache folder" in err
+    assert "ZIG_GLOBAL_CACHE_DIR" in err
+    assert cache in err
+
+
+def test_link_cache_failure_names_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    cache = str(tmp_path / "player cache")
+    monkeypatch.setenv("ZIG_GLOBAL_CACHE_DIR", cache)
+    monkeypatch.setattr(gamecode.build, "gen_modules", lambda _: [])
+    monkeypatch.setattr(gamecode.build, "module_glue", lambda *args: "int x;")
+    monkeypatch.setattr(gamecode.build, "game_id", lambda: "test")
+    monkeypatch.setattr(gamecode.fastcc, "setup", lambda *args: None)
+    monkeypatch.setattr(gamecode, "legacy_compilers", lambda *args: [])
+    monkeypatch.setattr(gamecode, "common_key", lambda *args, **kwargs: "key")
+    monkeypatch.setattr(gamecode, "object_key", lambda *args: "key")
+    monkeypatch.setattr(gamecode, "compile_one", lambda *args: "")
+    monkeypatch.setattr(gamecode, "probe_link", lambda *args: None)
+    monkeypatch.setattr(gamecode.subprocess, "run", lambda *args, **kwargs: subprocess.CompletedProcess(
+        args[0], 1, "", "checking cache failed"))
+    with pytest.raises(gamecode.Failed, match="linking the game code failed") as exc:
+        gamecode.compile_game(tmp_path, tmp_path, tmp_path / "work", ["clang"], "linux", 1)
+    assert cache in str(exc.value)
+    assert "ZIG_GLOBAL_CACHE_DIR" in str(exc.value)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="a shell script stands in for the compiler")
@@ -94,3 +130,26 @@ def test_installed_dir_forms_take_zigs_forward_slashes_on_windows() -> None:
     object's key, and the first update compiled all ~360 chunks again (18/11/2026)."""
     forms = gamecode.installed_dirs(PureWindowsPath(r"C:\upd\base\setup\zig"))
     assert forms == {r"C:\upd\base\setup\zig", "C:/upd/base/setup/zig"}
+
+
+def test_cpu_level(monkeypatch: pytest.MonkeyPatch) -> None:
+    """MKW_SETUP_CPU picks the x86-64 level (CPUs without AVX2, discussion #82): v3 by default, v2 on request, and
+    anything else stops the setup instead of building for a CPU nobody asked for."""
+    monkeypatch.delenv("MKW_SETUP_CPU", raising=False)
+    assert gamecode.cpu_level() == "v3"
+    monkeypatch.setenv("MKW_SETUP_CPU", "v2")
+    assert gamecode.cpu_level() == "v2"
+    monkeypatch.setenv("MKW_SETUP_CPU", "v4")
+    with pytest.raises(SystemExit):
+        gamecode.cpu_level()
+
+
+def test_cpu_level_from_the_package_marker(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """The -noavx2 package carries setup/cpu-level = v2 (release.py), so its setup builds for v2 with no variable; the
+    environment still wins."""
+    (tmp_path / "cpu-level").write_text("v2\n")
+    monkeypatch.setattr(gamecode, "__file__", str(tmp_path / "src" / "tools" / "prepare" / "gamecode.py"))
+    monkeypatch.delenv("MKW_SETUP_CPU", raising=False)
+    assert gamecode.cpu_level() == "v2"
+    monkeypatch.setenv("MKW_SETUP_CPU", "v3")
+    assert gamecode.cpu_level() == "v3"

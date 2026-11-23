@@ -4,8 +4,10 @@ the tool processes tied to this one, and the memory that sizes the parallel jobs
 Why apart: prepare.py holds the steps; this is what they run with. Not run on its own.
 """
 
+import faulthandler
 import json
 import os
+import platform
 import shutil
 import subprocess
 import sys
@@ -17,6 +19,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/build"))
 import build  # (mem_total_gb, windows_memory_gb)
 
 
+# Seconds without an event before logs/setup.log gets every thread's Python stack (prepare.py sets it once the log is
+# open): restarted at each event, so only a setup that stopped moving dumps. A fixed two-minute repeat wrote ~1 000
+# lines of stacks into a healthy 12-minute setup (0.1.14's release check), which read like an error.
+STALL_S = 0
+
+
 def emit(*words: object) -> None:
     """One event for the start screen (stdout) and the same line for logs/setup.log (stderr). A start screen that is
     gone (the player closed the game while an update was set up beside it, prepare.py --next) does not stop the setup:
@@ -26,6 +34,8 @@ def emit(*words: object) -> None:
     except OSError:  # BrokenPipeError on Linux, EINVAL on Windows
         sys.stdout = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115
     print(*words, file=sys.stderr)
+    if STALL_S:
+        faulthandler.dump_traceback_later(STALL_S, repeat=True, file=sys.stderr)
 
 
 class Failed(Exception):
@@ -187,7 +197,36 @@ def own_children() -> None:
     lim = Limits()
     ctypes.c_uint32.from_buffer(lim.basic, 16).value = 0x2000  # LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
     k32.SetInformationJobObject(wintypes.HANDLE(job), 9, ctypes.byref(lim), ctypes.sizeof(lim))
-    k32.AssignProcessToJobObject(wintypes.HANDLE(job), wintypes.HANDLE(k32.GetCurrentProcess()))
+    if k32.AssignProcessToJobObject(wintypes.HANDLE(job), wintypes.HANDLE(k32.GetCurrentProcess())):
+        global _JOB
+        _JOB = job
+
+
+_JOB = None  # own_children's job on Windows: children_cpu reads its accounting
+
+
+def children_cpu() -> float:
+    """CPU seconds of the finished tools so far: os.times' children on POSIX. On Windows those are 0, so the job's
+    total (every process it ever held, ended ones included) minus this process's own; 0 without the job."""
+    if os.name != "nt":
+        t = os.times()
+        return t.children_user + t.children_system
+    if _JOB is None:
+        return 0.0
+    import ctypes
+    from ctypes import wintypes
+
+    class Basic(ctypes.Structure):  # JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, times in 100 ns
+        _fields_ = [("user", ctypes.c_int64), ("kernel", ctypes.c_int64), ("period_user", ctypes.c_int64),
+                    ("period_kernel", ctypes.c_int64), ("faults", wintypes.DWORD), ("total", wintypes.DWORD),
+                    ("active", wintypes.DWORD), ("terminated", wintypes.DWORD)]  # fmt: skip
+
+    info = Basic()
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    if not k32.QueryInformationJobObject(wintypes.HANDLE(_JOB), 1, ctypes.byref(info), ctypes.sizeof(info), None):
+        return 0.0
+    own = os.times()
+    return max(0.0, (info.user + info.kernel) / 1e7 - own.user - own.system)
 
 
 def mem_available_gb() -> float:
@@ -214,6 +253,54 @@ def shader_jobs(share: float = 1.0) -> int:
     return max(1, min(cores, int(mem_available_gb() * share / 0.75)))
 
 
+def wine_version() -> str | None:
+    """Wine's version when this Windows process runs under Wine or Proton (ntdll exports wine_get_version there only),
+    else None."""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes  # noqa: PLC0415
+
+        get = ctypes.WinDLL("ntdll").wine_get_version
+        get.restype = ctypes.c_char_p
+        return get().decode("ascii", "replace")
+    except AttributeError, OSError:
+        return None
+
+
+DRIVE_KINDS = {2: "removable", 3: "fixed", 4: "network", 5: "optical", 6: "ram disk"}
+
+
+def drive_kind(path: Path) -> str:
+    """The kind of drive a Windows path is on (GetDriveTypeW: fixed, network, removable...), else "unknown"."""
+    if os.name != "nt" or not path.anchor:
+        return "unknown"
+    try:
+        import ctypes  # noqa: PLC0415
+
+        return DRIVE_KINDS.get(ctypes.windll.kernel32.GetDriveTypeW(path.anchor), "unknown")
+    except AttributeError, OSError:
+        return "unknown"
+
+
+def environment(game: Path) -> str:
+    """The "env:" line of logs/setup.log: the system, whether it is Wine or Proton, the drive the game folder is on and
+    its free space, and the zig cache folder if the player set one. The setup fails differently under Wine (#406: zig's
+    cache cannot be locked), on a network share (#439) or on a full disk, and the log did not say which one it was."""
+    parts = [platform.platform(terse=True)]
+    if os.name == "nt":
+        wine = wine_version()
+        parts.append(f"Wine {wine}" if wine else "native Windows")
+    parts.append(f"{drive_kind(game)} drive")
+    try:
+        parts.append(f"{shutil.disk_usage(game).free / 2**30:.1f} GB free")
+    except OSError:
+        parts.append("free space unknown")
+    if cache := os.environ.get("ZIG_GLOBAL_CACHE_DIR"):
+        parts.append(f"ZIG_GLOBAL_CACHE_DIR={cache}")
+    return ", ".join(parts)
+
+
 def mem_gb() -> float:
     try:
         return build.mem_total_gb()
@@ -229,9 +316,9 @@ def run(
 ) -> None:
     """A tool's run; its 'progress n total' lines (translate.py) pass through, the rest goes to stderr, and at its end
     "time: tool <name> <wall> s, cpu <s> s": a step's line alone did not say which of its tools took the time (the
-    shaders step is spec, extract, translate and pipeline_pairs). The CPU time of the children is 0 on Windows
-    (os.times). on_progress takes the progress lines instead of the start screen (a step run beside, beside.py)."""
-    t0, c0 = time.monotonic(), os.times()
+    shaders step is spec, extract, translate and pipeline_pairs); its CPU is that of every tool that ended meanwhile,
+    a step run beside included (children_cpu). on_progress takes the progress lines instead of the start screen (a step run beside, beside.py)."""
+    t0, c0 = time.monotonic(), children_cpu()
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", env=env)
     tail = []
     for line in p.stdout:
@@ -240,9 +327,9 @@ def run(
         else:
             sys.stderr.write(line)
             tail = (tail + [line.strip()])[-5:]
-    rc, c1 = p.wait(), os.times()
+    rc = p.wait()
     name = Path(cmd[1] if len(cmd) > 1 else cmd[0]).name
-    cpu = c1.children_user + c1.children_system - c0.children_user - c0.children_system
+    cpu = children_cpu() - c0
     print(f"time: tool {name} {time.monotonic() - t0:.1f} s, cpu {cpu:.1f} s", file=sys.stderr)
     if rc:
         raise Failed(f"{name} failed: {' / '.join(tail)}")

@@ -8,6 +8,21 @@ msgctxt "UI_SWKBD_DEFAULT_NAME"
 msgid "Player"
 msgstr "Spieler"
 
+#. The on-screen number pad the game opens to ask for a number: its confirm key (keep it short, it fits a small key)
+msgctxt "UI_KEYPAD_OK"
+msgid "OK"
+msgstr "OK"
+
+#. The on-screen number pad: the wide button under the keys that closes it without a number
+msgctxt "UI_KEYPAD_CANCEL"
+msgid "Cancel"
+msgstr "Abbrechen"
+
+#. The on-screen number pad: the key that erases the last digit (keep it short, it fits a small key)
+msgctxt "UI_KEYPAD_DELETE"
+msgid "Delete"
+msgstr "Löschen"
+
 msgctxt "UI_MENU_TITLE"
 msgid "Settings"
 msgstr "Einstellungen"
@@ -366,6 +381,27 @@ msgctxt "UI_MENU_ASPECT_WINDOW"
 msgid "Window"
 msgstr "Fenster"
 
+msgctxt "UI_MENU_HUD_POSITION"
+msgid "HUD position"
+msgstr "HUD-Position"
+
+msgctxt "UI_MENU_HUD_POSITION_DESC"
+msgid ""
+"On a picture wider or taller than 16:9, keep the race HUD in the middle 16:9 area (the console's "
+"place) or put it at the screen's edges and corners. Takes effect at the next start."
+msgstr ""
+"Bei einem Bild, das breiter oder höher als 16:9 ist, bleibt das Renn-HUD im mittleren "
+"16:9-Bereich (wie auf der Konsole) oder wandert an die Ränder und Ecken des Bildschirms. Wirkt ab "
+"dem nächsten Start."
+
+msgctxt "UI_MENU_HUD_POSITION_16X9"
+msgid "16:9 area"
+msgstr "16:9-Bereich"
+
+msgctxt "UI_MENU_HUD_POSITION_EDGES"
+msgid "Screen edges"
+msgstr "Bildschirmränder"
+
 msgctxt "UI_MENU_PRESENT"
 msgid "Presentation"
 msgstr "Anzeige"
@@ -458,6 +494,20 @@ msgctxt "UI_MENU_FPS_AUTO"
 msgid "Automatic"
 msgstr "Automatisch"
 
+msgctxt "UI_MENU_LOGIC_HZ"
+msgid "Logic rate"
+msgstr "Logikrate"
+
+msgctxt "UI_MENU_LOGIC_HZ_DESC"
+msgid ""
+"How many times a second the game updates karts, physics and timers. 60 is the console's rate; "
+"120, 144 or 240 make movement smoother on a high refresh rate screen but need a faster PC. Time "
+"trials and LAN games always run at 60."
+msgstr ""
+"Wie oft pro Sekunde das Spiel Karts, Physik und Zeitmesser aktualisiert. 60 ist der Wert der "
+"Konsole; 120, 144 oder 240 machen Bewegungen auf einem Bildschirm mit hoher Bildwiederholrate "
+"flüssiger, brauchen aber einen schnelleren PC. Zeitfahren und LAN-Spiele laufen immer mit 60."
+
 msgctxt "UI_MENU_FRAMEGEN"
 msgid "Frame generation"
 msgstr "Bildgenerierung"
@@ -505,6 +555,134 @@ msgstr ""
 "Startet jeden Frame so spät, wie es dein Computer erlaubt, damit das, was du drückst, schneller "
 "auf dem Bildschirm ankommt. Am wichtigsten ist das bei 20 oder 15 fps und mit Bildgenerierung. "
 "Schalte es aus, wenn das Bild ruckelt."
+
+msgctxt "UI_MENU_FG_ENGINE"
+msgid "Frame generation by"
+msgstr "Bildgenerierung durch"
+
+msgctxt "UI_MENU_FG_ENGINE_DESC"
+msgid ""
+"Who makes the frames between the game's own. The port's own works everywhere. NVIDIA DLSS Frame "
+"Generation (RTX 40 and 50) and AMD FSR 3.1 use the scene's depth and motion and need DLSS or FSR "
+"3.1 upscaling on."
+msgstr ""
+"Wer die Bilder zwischen denen des Spiels erzeugt. Die eigene des Ports funktioniert überall. "
+"NVIDIA DLSS Frame Generation (RTX 40 und 50) und AMD FSR 3.1 nutzen Tiefe und Bewegung der Szene "
+"und brauchen KI-Hochskalierung mit DLSS oder FSR 3.1."
+
+msgctxt "UI_MENU_REFLEX"
+msgid "NVIDIA Reflex"
+msgstr "NVIDIA Reflex"
+
+msgctxt "UI_MENU_REFLEX_DESC"
+msgid ""
+"Starts each frame as late as the GPU allows, so what you press reaches the screen sooner. Boost "
+"also keeps the GPU's clocks up. NVIDIA GPUs only."
+msgstr ""
+"Startet jeden Frame so spät, wie es die GPU erlaubt, damit das, was du drückst, schneller auf dem "
+"Bildschirm ankommt. Boost hält außerdem die Taktraten der GPU hoch. Nur NVIDIA-GPUs."
+
+msgctxt "UI_MENU_REFLEX_BOOST"
+msgid "On + Boost"
+msgstr "Ein + Boost"
+
+msgctxt "UI_MENU_TEMPORAL"
+msgid "AI upscaling"
+msgstr "KI-Hochskalierung"
+
+msgctxt "UI_MENU_NOT_AVAILABLE"
+msgid "Not available on this PC: the game's own picture stays."
+msgstr "Auf diesem PC nicht verfügbar: Das Spiel behält sein eigenes Bild."
+
+msgctxt "UI_MENU_LIB_FETCHING"
+msgid "Downloading %s from its official source: %d %%"
+msgstr "%s wird von der offiziellen Quelle heruntergeladen: %d %%"
+
+msgctxt "UI_MENU_LIB_FAILED"
+msgid "Could not download %s (%s). Pick it again to try once more."
+msgstr ""
+"%s konnte nicht heruntergeladen werden (%s). Wähle es erneut, um es noch einmal zu versuchen."
+
+msgctxt "UI_MENU_LIB_READY"
+msgid "%s downloaded: it works after a restart."
+msgstr "%s heruntergeladen: Es wirkt nach einem Neustart."
+
+msgctxt "UI_MENU_TEMPORAL_DESC"
+msgid ""
+"Renders the race at a lower resolution and rebuilds it from several frames: NVIDIA DLSS (RTX "
+"GPUs) or AMD FSR 3.1 (any GPU). Sharper and steadier edges than the game's own scaling; the HUD "
+"stays sharp."
+msgstr ""
+"Berechnet das Rennen in niedrigerer Auflösung und setzt es aus mehreren Bildern neu zusammen: "
+"NVIDIA DLSS (RTX-GPUs) oder AMD FSR 3.1 (jede GPU). Schärfere und ruhigere Kanten als die "
+"Skalierung des Spiels; das HUD bleibt scharf."
+
+msgctxt "UI_MENU_TEMPORAL_QUALITY"
+msgid "Upscaling quality"
+msgstr "Hochskalierungsqualität"
+
+msgctxt "UI_MENU_TEMPORAL_QUALITY_DESC"
+msgid ""
+"The share of the screen's resolution the race renders at: Native (DLAA) 100 %, Quality 67 %, "
+"Balanced 58 %, Performance 50 %, Ultra performance 33 %. Applies at the next start."
+msgstr ""
+"Der Anteil der Bildschirmauflösung, in dem das Rennen berechnet wird: Nativ (DLAA) 100 %, "
+"Qualität 67 %, Ausgewogen 58 %, Leistung 50 %, Ultra-Leistung 33 %. Gilt ab dem nächsten Start."
+
+msgctxt "UI_MENU_TQ_NATIVE"
+msgid "Native (DLAA)"
+msgstr "Nativ (DLAA)"
+
+msgctxt "UI_MENU_TQ_QUALITY"
+msgid "Quality"
+msgstr "Qualität"
+
+msgctxt "UI_MENU_TQ_BALANCED"
+msgid "Balanced"
+msgstr "Ausgewogen"
+
+msgctxt "UI_MENU_TQ_PERFORMANCE"
+msgid "Performance"
+msgstr "Leistung"
+
+msgctxt "UI_MENU_TQ_ULTRA"
+msgid "Ultra performance"
+msgstr "Ultra-Leistung"
+
+msgctxt "UI_MENU_DLSS_PRESET"
+msgid "DLSS model"
+msgstr "DLSS-Modell"
+
+msgctxt "UI_MENU_DLSS_PRESET_DESC"
+msgid ""
+"NVIDIA's model DLSS uses: the default of the DLSS version next to the game, or presets J, K, L, M."
+msgstr ""
+"Das Modell, das NVIDIA DLSS nutzt: der Standard der DLSS-Version neben dem Spiel oder die Presets "
+"J, K, L, M."
+
+msgctxt "UI_MENU_DLSS_PRESET_DEFAULT"
+msgid "Default"
+msgstr "Standard"
+
+msgctxt "UI_MENU_CAS"
+msgid "CAS sharpening"
+msgstr "CAS-Schärfung"
+
+msgctxt "UI_MENU_CAS_DESC"
+msgid ""
+"AMD's contrast adaptive sharpening of the race after DLSS or FSR 3.1, before the HUD is drawn. "
+"Needs AI upscaling on."
+msgstr ""
+"AMDs kontrastadaptive Schärfung des Rennens nach DLSS oder FSR 3.1, bevor das HUD gezeichnet "
+"wird. Braucht KI-Hochskalierung."
+
+msgctxt "UI_MENU_CAS_SHARPNESS"
+msgid "CAS strength"
+msgstr "CAS-Stärke"
+
+msgctxt "UI_MENU_CAS_SHARPNESS_DESC"
+msgid "How strongly CAS sharpens: 0 is the lightest touch, 100 the strongest."
+msgstr "Wie stark CAS schärft: 0 ist am sanftesten, 100 am stärksten."
 
 msgctxt "UI_MENU_GRAPHICS"
 msgid "Picture"
@@ -564,6 +742,72 @@ msgstr ""
 "Automatisch zeigt das spieleigene HDR-Bild, wenn das Display im HDR-Modus ist (unter Windows: "
 "Einstellungen > Anzeige > HDR verwenden), wie die Konsole; die Helligkeit folgt den "
 "HDR-Einstellungen des Systems. Aus zeigt immer das Standardbild. Wirkt sofort."
+
+msgctxt "UI_MENU_HDR_TONEMAP"
+msgid "HDR tone mapper"
+msgstr "HDR-Tonemapping"
+
+msgctxt "UI_MENU_HDR_TONEMAP_DESC"
+msgid ""
+"How the scene's brightness is fitted to the display in HDR. Vanilla is the game's own curve, "
+"which never goes above 1.5 times paper white. PsychoV35 is RenoDX's: the same mid-tones and "
+"colour grade, with highlights that roll off smoothly up to the display's peak. Applies after a "
+"restart, as do peak and paper white changes while it is on."
+msgstr ""
+"Wie die Helligkeit der Szene in HDR an das Display angepasst wird. Vanilla ist die eigene Kurve "
+"des Spiels, die nie über das 1,5-Fache des Papierweiß hinausgeht. PsychoV35 stammt von RenoDX: "
+"dieselben Mitteltöne und dieselbe Farbabstimmung, aber Lichter, die sanft bis zur "
+"Spitzenhelligkeit des Displays auslaufen. Gilt nach einem Neustart, ebenso Änderungen von "
+"Spitzenhelligkeit und Papierweiß, solange es aktiv ist."
+
+msgctxt "UI_MENU_HDR_TONEMAP_VANILLA"
+msgid "Vanilla"
+msgstr "Vanilla"
+
+msgctxt "UI_MENU_HDR_TONEMAP_PSYCHOV"
+msgid "PsychoV35"
+msgstr "PsychoV35"
+
+msgctxt "UI_MENU_HDR_TONEMAP_MISSING"
+msgid "Its programs are made by the setup. Set the game up again (an update does it) to add them."
+msgstr ""
+"Die Programme dafür erstellt das Setup. Richte das Spiel erneut ein (ein Update erledigt das), um "
+"sie hinzuzufügen."
+
+msgctxt "UI_MENU_HDR_NEEDS_PSYCHOV"
+msgid "Only with the PsychoV35 tone mapper. Vanilla uses the display's own values, as the console."
+msgstr ""
+"Nur mit dem PsychoV35-Tonemapping. Vanilla nutzt die eigenen Werte des Displays, wie die Konsole."
+
+msgctxt "UI_MENU_HDR_PEAK"
+msgid "HDR peak brightness"
+msgstr "HDR-Spitzenhelligkeit"
+
+msgctxt "UI_MENU_HDR_PEAK_DESC"
+msgid ""
+"The brightest the game draws. Automatic uses the display's peak as Windows reports it. Applies at "
+"once."
+msgstr ""
+"Das Hellste, was das Spiel zeichnet. Automatisch nutzt die Spitzenhelligkeit des Displays, wie "
+"Windows sie meldet. Gilt sofort."
+
+msgctxt "UI_MENU_HDR_WHITE"
+msgid "HDR paper white"
+msgstr "HDR-Papierweiß"
+
+msgctxt "UI_MENU_HDR_WHITE_DESC"
+msgid ""
+"How bright white menus and the scene's mid-tones are. Automatic uses Windows' SDR content "
+"brightness, which is often much brighter than a game wants; 203 nits is the HDR reference. Lower "
+"values leave the highlights more room. Applies at once."
+msgstr ""
+"Wie hell das Weiß der Menüs und die Mitteltöne der Szene sind. Automatisch nutzt die "
+"SDR-Inhaltshelligkeit von Windows, die oft viel heller ist, als ein Spiel braucht; 203 Nits ist "
+"die HDR-Referenz. Niedrigere Werte lassen den Lichtern mehr Spielraum. Gilt sofort."
+
+msgctxt "UI_MENU_HDR_NITS"
+msgid "%s nits"
+msgstr "%s Nits"
 
 msgctxt "UI_MENU_SHARPNESS"
 msgid "FSR sharpness"
@@ -660,6 +904,18 @@ msgstr ""
 "Netzwerk zu fahren (UDP-Ports 49152 und 35000). Es erreicht nur Adressen im lokalen Netzwerk, nie "
 "das Internet. Gilt ab dem nächsten Start."
 
+msgctxt "UI_MENU_LAN_NET"
+msgid "LAN network"
+msgstr "LAN-Netzwerk"
+
+msgctxt "UI_MENU_LAN_NET_DESC"
+msgid ""
+"The network LAN play uses, for ZeroTier, N2N, Tailscale or a VPN: pick the one the other players "
+"are on. Automatic picks the best network by itself. Applies at the next start."
+msgstr ""
+"Das Netzwerk für LAN-Spiele, z. B. ZeroTier, N2N, Tailscale oder VPN: wähle das der anderen "
+"Spieler. Automatisch wählt das beste. Gilt ab dem nächsten Start."
+
 msgctxt "UI_MENU_VOLUME"
 msgid "Volume"
 msgstr "Lautstärke"
@@ -728,6 +984,20 @@ msgctxt "UI_MENU_RUMBLE_TRIGGERS_DESC"
 msgid "Vibrates the triggers of an Xbox controller too."
 msgstr "Lässt auch die Trigger eines Xbox-Controllers vibrieren."
 
+msgctxt "UI_MENU_RENHDRUM"
+msgid "HD vibration (RenHDrum)"
+msgstr "HD-Vibration (RenHDrum)"
+
+msgctxt "UI_MENU_RENHDRUM_DESC"
+msgid ""
+"Plays the game's own HD vibration on player 1's DualSense, Pro Controller, Xbox One S or Steam "
+"Controller through RenHDrum, downloaded from its official release when you turn it on. Applies at "
+"the next start."
+msgstr ""
+"Gibt die HD-Vibration des Spiels auf dem DualSense, Pro Controller, Xbox One S oder Steam "
+"Controller von Spieler 1 über RenHDrum wieder, das beim Einschalten aus seiner offiziellen "
+"Version heruntergeladen wird. Wirkt beim nächsten Start."
+
 msgctxt "UI_MENU_PAD_LAYOUT"
 msgid "Button layout"
 msgstr "Tastenbelegung"
@@ -758,6 +1028,18 @@ msgstr "Xbox (A unten)"
 msgctxt "UI_MENU_PAD_LAYOUT_IN_USE"
 msgid "in use: %s"
 msgstr "in Verwendung: %s"
+
+msgctxt "UI_MENU_KEYBOARD_MOUSE"
+msgid "Keyboard and mouse"
+msgstr "Tastatur und Maus"
+
+msgctxt "UI_MENU_KEYBOARD_MOUSE_DESC"
+msgid ""
+"Off: the game ignores the keyboard and the mouse (controllers only) and the mouse cursor stays "
+"free. Esc still opens this menu."
+msgstr ""
+"Aus: Das Spiel ignoriert Tastatur und Maus (nur Controller) und der Mauszeiger bleibt frei. Esc "
+"öffnet dieses Menü weiterhin."
 
 msgctxt "UI_MENU_MOUSE_SENS"
 msgid "Mouse camera sensitivity"
@@ -835,6 +1117,36 @@ msgctxt "UI_MENU_ICONS_IN_USE"
 msgid "in use: %s"
 msgstr "in Verwendung: %s"
 
+msgctxt "UI_MENU_MENU_SHORTCUT"
+msgid "Menu shortcut"
+msgstr "Menü-Shortcut"
+
+msgctxt "UI_MENU_MENU_SHORTCUT_DESC"
+msgid ""
+"Choose which controller input opens this menu (Start + Select or the Guide button). Keyboard "
+"defaults to F1 or Esc."
+msgstr ""
+"Wähle, welche Controller-Eingabe dieses Menü öffnet (Start + Select oder die Guide-Taste). "
+"Tastatur: standardmäßig F1 oder Esc."
+
+msgctxt "UI_MENU_SHORTCUT_MINUS_PLUS"
+msgid "Start + Select"
+msgstr "Start + Select"
+
+msgctxt "UI_MENU_SHORTCUT_GUIDE"
+msgid "Guide button"
+msgstr "Guide-Taste"
+
+msgctxt "UI_MENU_SHORTCUT_STEAM_NOTE"
+msgid ""
+"Note: If using the Guide button, turn off 'Guide button focuses Steam' in Steam (Settings -> "
+"Controller -> Advanced Settings).\n\nOn Windows, also turn off 'Allow your controller to open "
+"Game Bar' (Settings -> Gaming -> Game Bar)."
+msgstr ""
+"Hinweis: Bei Verwendung der Guide-Taste 'Guide button focuses Steam' in Steam deaktivieren "
+"(Einstellungen -> Controller -> Erweiterte Einstellungen).\n\nUnter Windows zusätzlich 'Allow "
+"your controller to open Game Bar' deaktivieren (Einstellungen -> Gaming -> Game Bar)."
+
 msgctxt "UI_BINDS_HELP"
 msgid ""
 "Select a cell and press A or Enter, then the key, mouse button or controller button. Delete or X "
@@ -911,15 +1223,26 @@ msgstr "Spieler %d: %s"
 msgctxt "UI_MENU_PAD_BATTERY_DESC"
 msgid ""
 "The battery of each player's controller, as the controller reports it. Some controllers report "
-"none. A Switch 2 controller over Bluetooth reports a voltage, shown as high, medium or low."
+"none. A Switch 2 controller over Bluetooth reports a voltage and an Xbox controller on Linux's "
+"xone driver a level, each shown as high, medium or low."
 msgstr ""
 "Der Akku des Controllers jedes Spielers, wie der Controller ihn meldet. Manche Controller melden "
-"keinen. Ein Switch 2-Controller über Bluetooth meldet eine Spannung, angezeigt als hoch, mittel "
-"oder niedrig."
+"keinen. Ein Switch 2-Controller über Bluetooth meldet eine Spannung und ein Xbox-Controller unter "
+"Linux mit dem xone-Treiber einen Ladestand, jeweils angezeigt als hoch, mittel oder niedrig."
 
 msgctxt "UI_MENU_PADS_NONE"
 msgid "No controller connected"
 msgstr "Kein Controller angeschlossen"
+
+msgctxt "UI_MENU_PAD_MOVE_DESC"
+msgid ""
+"Press it to trade places with the player before: this controller becomes theirs and theirs "
+"becomes this one's. Player 1's controller moves the menu. The order lasts until the game closes. "
+"On the right, the battery the controller reports, if any."
+msgstr ""
+"Drücken, um mit dem vorherigen Spieler den Platz zu tauschen: Dieser Controller wird seiner und "
+"seiner wird dieser. Der Controller von Spieler 1 steuert das Menü. Die Reihenfolge gilt, bis das "
+"Spiel geschlossen wird. Rechts der Akkustand, den der Controller meldet, falls vorhanden."
 
 msgctxt "UI_POWER_LOW"
 msgid "Low"
@@ -2293,6 +2616,23 @@ msgctxt "UI_GB_ERROR"
 msgid "GameBanana did not answer: %s"
 msgstr "GameBanana hat nicht geantwortet: %s"
 
+#. %s: the content ratings GameBanana marks the mod with (e.g. Sexual Themes).
+msgctxt "UI_GB_RATED"
+msgid "Content rating: %s"
+msgstr "Inhaltsbewertung: %s"
+
+msgctxt "UI_GB_MATURE"
+msgid "NSFW mods"
+msgstr "NSFW-Mods"
+
+msgctxt "UI_GB_MATURE_OBFUSCATE"
+msgid "Obfuscate"
+msgstr "Verschleiern"
+
+msgctxt "UI_GB_MATURE_SHOW"
+msgid "Show"
+msgstr "Zeigen"
+
 #. Under an installed mod that replaces the game's graphics settings archive (general_format).
 msgctxt "UI_MOD_WARN_GRAPHICS"
 msgid ""
@@ -2319,6 +2659,24 @@ msgid "I understand"
 msgstr "Verstanden"
 
 #. Under a mod that changes the game's code (its .ips): the game code is built with it.
+msgctxt "UI_MOD_PLUGIN"
+msgid ""
+"Native plugin: runs its own program on your computer alongside the game. Enable it only if you "
+"trust where it comes from"
+msgstr ""
+"Natives Plugin: führt neben dem Spiel ein eigenes Programm auf deinem Computer aus. Aktiviere es "
+"nur, wenn du seiner Herkunft vertraust"
+
+#. A mod's button beside Delete: opens the options page its plugin draws (runtime/ui/launcher/mod_page.cpp).
+msgctxt "UI_MOD_OPTIONS"
+msgid "Options"
+msgstr "Optionen"
+
+#. The options page of a mod whose plugin has none for this system.
+msgctxt "UI_MOD_NO_OPTIONS"
+msgid "This mod has no options"
+msgstr "Diese Mod hat keine Optionen"
+
 msgctxt "UI_MOD_CODE_REBUILD"
 msgid "code: turning it on or off builds the game code again before you play (a few minutes)"
 msgstr "Code: Das Ein- oder Ausschalten erstellt den Spielcode vor dem Spielen neu (einige Minuten)"
@@ -2572,6 +2930,18 @@ msgctxt "UI_TOOLS_STEAM_RESTART"
 msgid "Added: restart Steam to see it"
 msgstr "Hinzugefügt: Starte Steam neu, um es zu sehen"
 
+#. After Add to Steam, when only some profiles could be updated.
+#. printf format: keep every %... conversion, in the same order.
+msgctxt "UI_TOOLS_STEAM_PARTIAL"
+msgid "Updated %d of %d Steam profiles"
+msgstr "%d von %d Steam-Profilen aktualisiert"
+
+#. After Add to Steam, when only some profiles could be updated and Steam is running.
+#. printf format: keep every %... conversion, in the same order.
+msgctxt "UI_TOOLS_STEAM_PARTIAL_RESTART"
+msgid "Updated %d of %d Steam profiles. Restart Steam to see the shortcut."
+msgstr "%d von %d Steam-Profilen aktualisiert. Starte Steam neu, um die Verknüpfung zu sehen."
+
 #. Why Add to Steam failed.
 msgctxt "UI_TOOLS_STEAM_NONE"
 msgid "Steam is not installed for this user"
@@ -2597,6 +2967,11 @@ msgstr "Jetzt prüfen"
 msgctxt "UI_TOOLS_CHECKING"
 msgid "Checking for a new version..."
 msgstr "Suche nach einer neuen Version..."
+
+#. The manual update check found no newer version.
+msgctxt "UI_TOOLS_UPDATE_CURRENT"
+msgid "You're up to date."
+msgstr "Du bist auf dem neuesten Stand."
 
 #. Tools page row: %s is the version before the last update.
 #. printf format: keep every %... conversion, in the same order.
@@ -2811,3 +3186,58 @@ msgstr ""
 msgctxt "UI_LAUNCH_FOUND_FOLDER"
 msgid "folder"
 msgstr ""
+
+msgctxt "UI_LAUNCH_GPU_NONE"
+msgid "No graphics card here can run the game"
+msgstr "Keine Grafikkarte in diesem Rechner kann das Spiel ausführen"
+
+#. printf format: keep every %... conversion, in the same order.
+msgctxt "UI_LAUNCH_GPU_OLD"
+msgid "%s: its driver offers %s, and the game needs Vulkan 1.3"
+msgstr "%s: Ihr Treiber bietet %s, und das Spiel braucht Vulkan 1.3"
+
+#. printf format: keep every %... conversion, in the same order.
+msgctxt "UI_LAUNCH_GPU_EXT"
+msgid "%s (%s): its driver lacks %s, which the game needs"
+msgstr "%s (%s): Ihrem Treiber fehlt %s, das das Spiel braucht"
+
+#. printf format: keep every %... conversion, in the same order.
+msgctxt "UI_LAUNCH_GPU_QUEUE"
+msgid "%s: it has no queue that does both graphics and compute"
+msgstr "%s: Sie hat keine Warteschlange, die Grafik und Berechnung zugleich ausführt"
+
+#. printf format: keep every %... conversion, in the same order.
+msgctxt "UI_LAUNCH_GPU_SKIPPED"
+msgid "%s: not the one chosen in Settings, Screen, Graphics card"
+msgstr "%s: nicht die in Einstellungen, Bildschirm, Grafikkarte gewählte"
+
+#. printf format: keep every %... conversion, in the same order.
+msgctxt "UI_LAUNCH_GPU_SOFTWARE"
+msgid "%s draws on the processor, not on a graphics card: far too slow to play"
+msgstr "%s zeichnet mit dem Prozessor, nicht mit einer Grafikkarte: viel zu langsam zum Spielen"
+
+msgctxt "UI_LAUNCH_GPU_NO_DRIVER"
+msgid "No Vulkan driver was found."
+msgstr "Es wurde kein Vulkan-Treiber gefunden."
+
+msgctxt "UI_LAUNCH_GPU_HELP"
+msgid ""
+"The game needs Vulkan 1.3. On AMD and Intel that is Mesa 22.0 or newer, newer than Debian 11 and "
+"Ubuntu 20.04 ship; on NVIDIA, its driver 510 or newer. Some older graphics cards cannot have it "
+"at all. The setup can run now: the game starts once the driver is updated."
+msgstr ""
+"Das Spiel braucht Vulkan 1.3. Bei AMD und Intel ist das Mesa 22.0 oder neuer, neuer als das, was "
+"Debian 11 und Ubuntu 20.04 mitbringen; bei NVIDIA der Treiber 510 oder neuer. Manche ältere "
+"Grafikkarten können es gar nicht haben. Die Einrichtung kann schon jetzt laufen: Das Spiel "
+"startet, sobald der Treiber aktualisiert ist."
+
+msgctxt "UI_LAUNCH_GPU_HELP_WIN"
+msgid ""
+"The game needs Vulkan 1.3: install the latest driver from your graphics card's maker (AMD, Intel "
+"or NVIDIA; on NVIDIA, 510 or newer). Some older graphics cards cannot have it at all. The setup "
+"can run now: the game starts once the driver is updated."
+msgstr ""
+"Das Spiel braucht Vulkan 1.3: Installiere den neuesten Treiber des Herstellers deiner Grafikkarte "
+"(AMD, Intel oder NVIDIA; bei NVIDIA 510 oder neuer). Manche ältere Grafikkarten können es gar "
+"nicht haben. Die Einrichtung kann schon jetzt laufen: Das Spiel startet, sobald der Treiber "
+"aktualisiert ist."

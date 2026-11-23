@@ -22,9 +22,14 @@
 #include "input_wsys.h"
 #include "switch2.h"
 #include "nvn_api.h"
+#include "plugin.h"
+#include "renhdrum_host.h"
 #include "ui/menu/menu.h"
 #include "vk.h"
 #include "platform/platform.h"
+#ifdef __linux__
+#include "linux_power.h"
+#endif
 
 enum { STICK_MAX = 32767, STICK_DIR = 16384, TRIGGER_ON = 16384, RESCAN_MS = 1000 };
 
@@ -66,6 +71,17 @@ static float mouse_sens_get(void) {
     return mouse_sens;
 }
 
+
+static int kbm_on = -1;   // MKW_KEYBOARD_MOUSE, 0 = the keyboard and the mouse give the game no input (#663); live
+static unsigned kbm_seen;
+
+static int kbm_get(void) {
+    unsigned ver = cfg_version();
+    if (kbm_on >= 0 && ver == kbm_seen) return kbm_on;
+    kbm_seen = ver;
+    kbm_on = cfg_int("MKW_KEYBOARD_MOUSE") != 0;
+    return kbm_on;
+}
 
 // The mouse camera as a right-stick sample, held for the whole presented frame. Under `lock`.
 static void mouse_camera(int32_t out[2]) {
@@ -152,13 +168,26 @@ static int pad_is_open(SDL_JoystickID id) {
 
 static void pad_adopt(void);
 
+// Player 1 has no gamepad any more: what the menu shows of it.
+static void pad_lost(void) {
+    plat_xchg32(&pad_layout_shown, -1);
+    plat_xchg32(&pad_dz_shown, -1);
+    for (int i = 0; i < 4; i++) plat_xchg32(&pad_labels[i], PAD_LABEL_NONE);
+}
+
+// Player p's (2-8) new gamepad: its rumble and layout.
+static void extra_adopt(int p) {
+    SDL_Gamepad *g = extra[p];
+    extra_rumble[p] = SDL_GetBooleanProperty(SDL_GetGamepadProperties(g), SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false);
+    extra_east_a[p] = SDL_GetGamepadButtonLabel(g, SDL_GAMEPAD_BUTTON_EAST) == SDL_GAMEPAD_BUTTON_LABEL_A;
+}
+
 // Close the gamepads that went away and open the new ones (player 1 first, then the first free player); logs each change.
 static void scan_pads(void) {
     if (pad && !SDL_GamepadConnected(pad)) {
+        renhdrum_detach(pad);
         SDL_CloseGamepad(pad); pad = NULL; sensor_pad[0] = 0; sensor_ok[0] = 0;
-        plat_xchg32(&pad_layout_shown, -1);
-        plat_xchg32(&pad_dz_shown, -1);
-        for (int i = 0; i < 4; i++) plat_xchg32(&pad_labels[i], PAD_LABEL_NONE);
+        pad_lost();
         rt_log("input: gamepad disconnected");
     }
     for (int p = 1; p < INPUT_MAX_PLAYERS; p++)
@@ -169,17 +198,18 @@ static void scan_pads(void) {
     input_wheel_map();
     int n = 0;
     SDL_JoystickID *ids = SDL_GetGamepads(&n);
+    const char *p2_cfg = cfg_get("MKW_PAD_P2");
+    int pad_p2 = p2_cfg && atoi(p2_cfg) > 0;
     for (int i = 0; ids && i < n; i++) {
         if (pad_is_open(ids[i])) continue;
-        int p = 0;
+        int p = pad_p2 ? 1 : 0;
         while (p < INPUT_MAX_PLAYERS && (p ? extra[p] != NULL : pad != NULL)) p++;
         if (p == INPUT_MAX_PLAYERS) break;
         SDL_Gamepad *g = SDL_OpenGamepad(ids[i]);
         if (!g) continue;
-        if (!p) { pad = g; pad_adopt(); continue; }
+        if (!p) { pad = g; pad_adopt(); renhdrum_attach(pad); continue; }
         extra[p] = g;
-        extra_rumble[p] = SDL_GetBooleanProperty(SDL_GetGamepadProperties(g), SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false);
-        extra_east_a[p] = SDL_GetGamepadButtonLabel(g, SDL_GAMEPAD_BUTTON_EAST) == SDL_GAMEPAD_BUTTON_LABEL_A;
+        extra_adopt(p);
         rt_log("input: gamepad \"%s\" for player %d (%s)", SDL_GetGamepadName(g), p + 1,
                extra_rumble[p] ? "rumble" : "no rumble");
     }
@@ -210,6 +240,48 @@ static void pad_adopt(void) {
     plat_xchg32(&pad_dz_shown, (int32_t)lroundf(dead_zone_for(pad, 0) * 1000));
     rt_log("input: stick dead zones %.1f %% left, %.1f %% right (%s)", dead_zone_for(pad, 0) * 100,
            dead_zone_for(pad, 1) * 100, set && *set ? "MKW_STICK_DEADZONE" : "this controller's default; MKW_STICK_DEADZONE sets one");
+}
+
+static SDL_Gamepad **pad_slot(int p) { return p ? &extra[p] : &pad; }
+
+static int pad_p2_on(void) {
+    const char *e = cfg_get("MKW_PAD_P2");
+    return e && atoi(e) > 0;
+}
+
+// The first player with a gamepad of its own: player 2 with MKW_PAD_P2.
+static int pad_first(void) { return pad_p2_on() ? 1 : 0; }
+
+int input_pad_can_move_up(int p) {
+    plat_mutex_lock(&lock);
+    int ok = state == 1 && p > pad_first() && p < INPUT_MAX_PLAYERS && *pad_slot(p) && SDL_GamepadConnected(*pad_slot(p));
+    plat_mutex_unlock(&lock);
+    return ok;
+}
+
+int input_pad_swap(int a, int b) {
+    if (a == b || a < 0 || b < 0 || a >= INPUT_MAX_PLAYERS || b >= INPUT_MAX_PLAYERS) return 0;
+    plat_mutex_lock(&lock);
+    int ok = state == 1 && a >= pad_first() && b >= pad_first() && (*pad_slot(a) || *pad_slot(b));
+    if (ok) {
+        int at[2] = {a, b};
+        for (int i = 0; i < 2; i++)   // the game stops a rumble on the player that has the gamepad: the one left behind would go on
+            if (*pad_slot(at[i])) SDL_RumbleGamepad(*pad_slot(at[i]), 0, 0, 0), SDL_RumbleGamepadTriggers(*pad_slot(at[i]), 0, 0, 0);
+        SDL_Gamepad *g = *pad_slot(a);
+        *pad_slot(a) = *pad_slot(b), *pad_slot(b) = g;
+        for (int i = 0; i < 2; i++) {
+            int p = at[i];
+            sensor_pad[p] = 0, sensor_ok[p] = 0;   // the motion thread sets its sensors up again
+            g = *pad_slot(p);
+            if (!p) {
+                if (g) pad_adopt();
+                else pad_lost();
+            } else if (g) extra_adopt(p);
+            rt_log("input: player %d now has %s%s%s", p + 1, g ? "gamepad \"" : "no gamepad", g ? SDL_GetGamepadName(g) : "", g ? "\"" : "");
+        }
+    }
+    plat_mutex_unlock(&lock);
+    return ok;
 }
 
 // Under lock: the layout of the open gamepad, picked again when a setting or the gamepad changed; logs each change.
@@ -277,6 +349,7 @@ static void start(void) {
     if (state == 1) {
         attach_virtual_pads();
         switch2_start();   // Switch 2 controllers over Bluetooth, as virtual gamepads (MKW_SWITCH2)
+        renhdrum_start();  // HD Rumble and DualSense haptics for player 1's gamepad (MKW_RENHDRUM), before it is opened
         scan_pads();
         input_power_start();   // its own thread: the low battery notice
         if (!pad) rt_log("input: no gamepad (keyboard only until one is connected)");
@@ -301,6 +374,15 @@ static void pads_update(void) {
     uint64_t now_ms = plat_now_ns() / 1000000u;
     if (now_ms >= next_scan) { next_scan = now_ms + RESCAN_MS; scan_pads(); }
     SDL_UpdateGamepads();
+}
+
+// A gamepad arrived or left: open the new ones, close the gone, as the periodic rescan does. The start screen calls
+// this from its SDL event loop (it reads its own gamepads for its main page and never polls here); a no-op unless
+// the gamepads are running, so hotplug alone never starts the input, its power thread and the Switch 2 handling.
+void input_hotplug(void) {
+    plat_mutex_lock(&lock);
+    if (state == 1) scan_pads();
+    plat_mutex_unlock(&lock);
 }
 
 // A gamepad's inputs by position (pd[PAD_*] != 0 held).
@@ -349,7 +431,7 @@ static void poll_merged(uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx
             b = pb, sl[0] = pl[0], sl[1] = pl[1], sr[0] = pr[0], sr[1] = pr[1];
         }
         uint64_t kb = 0;
-        if (ikb_foreground()) {
+        if (ikb_foreground() && kbm_get()) {
             uint8_t down[KEY_COUNT] = {0};
             // Mouse buttons count only while the cursor is captured, and a button already held when the capture began
             // (the click that refocused the window) is ignored until it is released.
@@ -383,10 +465,13 @@ static void poll_merged(uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx
     script_apply(&b, sl, sr, 0);
     skip_input(&b);
     rec_apply(b, sl, sr);
-    // Minus and Plus held together (gamepad or keys) open or close the menu and never reach the game
+    // The menu shortcut (gamepad or keys) opens or closes the menu and never reaches the game
     static int combo_held;
     int32_t st[4] = {sl[0], sl[1], sr[0], sr[1]};
-    int toggle = input_menu_gate(&combo_held, menu_is_open(), &b, st);
+    int guide = state == 1 && pad && SDL_GamepadConnected(pad) && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_GUIDE);
+    // A plugin's filter first (MkwPluginApi.input_filter): what it takes reaches neither the shortcut below nor the game
+    plugins_input_filter(0, &b, st, &guide);
+    int toggle = input_menu_gate(&combo_held, menu_is_open(), &b, st, guide);
     static int overlay_held;   // L3+R3 step the performance overlay (F10)
     int overlay = input_overlay_gate(&overlay_held, &b);
     sl[0] = st[0], sl[1] = st[1], sr[0] = st[2], sr[1] = st[3];
@@ -406,7 +491,7 @@ static volatile int32_t g_menu;   // the in-game menu, the same way (input_menu)
 
 int input_cursor_allowed(void) {
     const char *in = cfg_get("MKW_INPUT");
-    return g_block != 1 && g_menu != 1 && mouse_sens_get() > 0 && !(in && !strcmp(in, "none"));
+    return g_block != 1 && g_menu != 1 && mouse_sens_get() > 0 && kbm_get() && !(in && !strcmp(in, "none"));
 }
 
 void input_block(int on) {
@@ -438,6 +523,15 @@ void input_poll(uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx, int32_
 
 void input_poll_ui(uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx, int32_t *ry) {
     poll_merged(buttons, lx, ly, rx, ry);
+    const char *p2_cfg = cfg_get("MKW_PAD_P2");
+    if (p2_cfg && atoi(p2_cfg) > 0 && extra[1] && SDL_GamepadConnected(extra[1])) {
+        uint64_t b2 = 0;
+        int32_t sl2[2] = {0, 0}, sr2[2] = {0, 0};
+        gamepad_read(extra[1], input_pad_layout_pick(cfg_value("MKW_PAD_LAYOUT"), extra_east_a[1]), &b2, sl2, sr2);
+        *buttons |= b2;
+        pick(lx, ly, sl2[0], sl2[1]);
+        pick(rx, ry, sr2[0], sr2[1]);
+    }
 }
 
 uint32_t input_player_mask(void) {
@@ -467,6 +561,9 @@ void input_poll_player(int player, uint64_t *buttons, int32_t *lx, int32_t *ly, 
     }
     plat_mutex_unlock(&lock);
     script_apply(&b, sl, sr, player);
+    int32_t st[4] = {sl[0], sl[1], sr[0], sr[1]};
+    plugins_input_filter(player, &b, st, NULL);
+    sl[0] = st[0], sl[1] = st[1], sr[0] = st[2], sr[1] = st[3];
     stick_bits(&b, sl[0], sl[1], B_SL_LEFT);
     stick_bits(&b, sr[0], sr[1], B_SR_LEFT);
     if (g_block || g_menu) b = 0, sl[0] = sl[1] = sr[0] = sr[1] = 0;
@@ -566,6 +663,22 @@ int input_pad_power_sdl(int player, char *name, size_t name_size, uint32_t *id, 
     plat_mutex_unlock(&lock);
     return st;
 }
+
+#ifdef __linux__
+// The player's order among Xbox-named gamepads (linux_power.c reads the Nth Xbox sysfs supply for it, so pads of
+// other makes in earlier slots must not shift the index). Under `lock`, like every SDL gamepad call.
+int input_pad_xbox_index(int player) {
+    int n = 0;
+    plat_mutex_lock(&lock);
+    if (state == 1)
+        for (int q = 0; q < player && q < INPUT_MAX_PLAYERS; q++) {
+            SDL_Gamepad *g = q ? extra[q] : pad;
+            if (g && SDL_GamepadConnected(g) && linux_power_is_xbox(SDL_GetGamepadName(g))) n++;
+        }
+    plat_mutex_unlock(&lock);
+    return n;
+}
+#endif
 
 int input_rumble_triggers_enabled(void) {
     return cfg_bool("MKW_RUMBLE_TRIGGERS");

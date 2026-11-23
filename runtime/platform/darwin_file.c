@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
@@ -479,4 +480,20 @@ int plat_temp_dir(char *out, size_t cap) {
     memcpy(out, absolute, n);
     out[n] = 0;
     return 1;
+}
+
+// ---- added with upstream 0.1.18 (platform.h)
+
+uint64_t plat_path_write_time(const char *path) {
+    struct stat st;
+    return stat(path, &st) ? 0 : (uint64_t)st.st_mtimespec.tv_sec * 1000000000u + (uint64_t)st.st_mtimespec.tv_nsec;
+}
+
+// No O_TMPFILE on Darwin: a name of our own, removed at once, so the file goes with the process however it ends.
+PlatFile *plat_file_scratch(const char *dir) {
+    char p[PATH_MAX];
+    snprintf(p, sizeof p, "%s/.mkw-scratch-%d", dir, (int)getpid());
+    int fd = open(p, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    if (fd >= 0) unlink(p);
+    return file_handle(fd);
 }

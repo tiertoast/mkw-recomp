@@ -8,6 +8,21 @@ msgctxt "UI_SWKBD_DEFAULT_NAME"
 msgid "Player"
 msgstr "플레이어"
 
+#. The on-screen number pad the game opens to ask for a number: its confirm key (keep it short, it fits a small key)
+msgctxt "UI_KEYPAD_OK"
+msgid "OK"
+msgstr "확인"
+
+#. The on-screen number pad: the wide button under the keys that closes it without a number
+msgctxt "UI_KEYPAD_CANCEL"
+msgid "Cancel"
+msgstr "취소"
+
+#. The on-screen number pad: the key that erases the last digit (keep it short, it fits a small key)
+msgctxt "UI_KEYPAD_DELETE"
+msgid "Delete"
+msgstr "삭제"
+
 msgctxt "UI_MENU_TITLE"
 msgid "Settings"
 msgstr "설정"
@@ -343,6 +358,24 @@ msgctxt "UI_MENU_ASPECT_WINDOW"
 msgid "Window"
 msgstr "창"
 
+msgctxt "UI_MENU_HUD_POSITION"
+msgid "HUD position"
+msgstr "HUD 위치"
+
+msgctxt "UI_MENU_HUD_POSITION_DESC"
+msgid ""
+"On a picture wider or taller than 16:9, keep the race HUD in the middle 16:9 area (the console's "
+"place) or put it at the screen's edges and corners. Takes effect at the next start."
+msgstr "16:9보다 넓거나 높은 화면에서 레이스 HUD를 가운데 16:9 영역(본체와 같은 위치)에 두거나 화면의 가장자리와 모서리로 옮깁니다. 다음 실행부터 적용됩니다."
+
+msgctxt "UI_MENU_HUD_POSITION_16X9"
+msgid "16:9 area"
+msgstr "16:9 영역"
+
+msgctxt "UI_MENU_HUD_POSITION_EDGES"
+msgid "Screen edges"
+msgstr "화면 가장자리"
+
 msgctxt "UI_MENU_PRESENT"
 msgid "Presentation"
 msgstr "화면 출력"
@@ -432,6 +465,19 @@ msgctxt "UI_MENU_FPS_AUTO"
 msgid "Automatic"
 msgstr "자동"
 
+msgctxt "UI_MENU_LOGIC_HZ"
+msgid "Logic rate"
+msgstr "로직 갱신 빈도"
+
+msgctxt "UI_MENU_LOGIC_HZ_DESC"
+msgid ""
+"How many times a second the game updates karts, physics and timers. 60 is the console's rate; "
+"120, 144 or 240 make movement smoother on a high refresh rate screen but need a faster PC. Time "
+"trials and LAN games always run at 60."
+msgstr ""
+"게임이 1초에 카트, 물리, 타이머를 갱신하는 횟수입니다. 60은 본체와 같습니다. 120, 144, 240은 고주사율 화면에서 움직임을 더 부드럽게 하지만 더 빠른 PC가 "
+"필요합니다. 타임 어택과 LAN 게임은 항상 60으로 진행됩니다."
+
 msgctxt "UI_MENU_FRAMEGEN"
 msgid "Frame generation"
 msgstr "프레임 생성"
@@ -473,6 +519,127 @@ msgid ""
 msgstr ""
 "컴퓨터가 허용하는 만큼 최대한 늦게 각 프레임을 시작해서, 누른 입력이 화면에 더 빨리 나타나게 합니다. 20fps나 15fps일 때, 그리고 프레임 생성과 함께 쓸 때 가장 "
 "효과가 큽니다. 화면이 끊기면 끄는 것이 좋습니다."
+
+msgctxt "UI_MENU_FG_ENGINE"
+msgid "Frame generation by"
+msgstr "프레임 생성 방식"
+
+msgctxt "UI_MENU_FG_ENGINE_DESC"
+msgid ""
+"Who makes the frames between the game's own. The port's own works everywhere. NVIDIA DLSS Frame "
+"Generation (RTX 40 and 50) and AMD FSR 3.1 use the scene's depth and motion and need DLSS or FSR "
+"3.1 upscaling on."
+msgstr ""
+"게임 프레임 사이의 프레임을 무엇으로 만들지 정합니다. 포트 자체 방식은 어디서나 작동합니다. NVIDIA DLSS 프레임 생성(RTX 40, 50)과 AMD FSR 3.1은 "
+"장면의 깊이와 움직임을 사용하며, DLSS 또는 FSR 3.1 AI 업스케일링을 켜야 합니다."
+
+msgctxt "UI_MENU_REFLEX"
+msgid "NVIDIA Reflex"
+msgstr "NVIDIA Reflex"
+
+msgctxt "UI_MENU_REFLEX_DESC"
+msgid ""
+"Starts each frame as late as the GPU allows, so what you press reaches the screen sooner. Boost "
+"also keeps the GPU's clocks up. NVIDIA GPUs only."
+msgstr ""
+"GPU가 허용하는 만큼 최대한 늦게 각 프레임을 시작해서, 누른 입력이 화면에 더 빨리 나타나게 합니다. 부스트는 GPU 클럭도 높게 유지합니다. NVIDIA GPU "
+"전용입니다."
+
+msgctxt "UI_MENU_REFLEX_BOOST"
+msgid "On + Boost"
+msgstr "ON + 부스트"
+
+msgctxt "UI_MENU_TEMPORAL"
+msgid "AI upscaling"
+msgstr "AI 업스케일링"
+
+msgctxt "UI_MENU_NOT_AVAILABLE"
+msgid "Not available on this PC: the game's own picture stays."
+msgstr "이 PC에서는 사용할 수 없습니다: 게임 본래 화면이 유지됩니다."
+
+msgctxt "UI_MENU_LIB_FETCHING"
+msgid "Downloading %s from its official source: %d %%"
+msgstr "%s을(를) 공식 배포처에서 다운로드하는 중: %d %%"
+
+msgctxt "UI_MENU_LIB_FAILED"
+msgid "Could not download %s (%s). Pick it again to try once more."
+msgstr "%s을(를) 다운로드하지 못했습니다(%s). 다시 선택하면 한 번 더 시도합니다."
+
+msgctxt "UI_MENU_LIB_READY"
+msgid "%s downloaded: it works after a restart."
+msgstr "%s 다운로드 완료: 다시 시작하면 적용됩니다."
+
+msgctxt "UI_MENU_TEMPORAL_DESC"
+msgid ""
+"Renders the race at a lower resolution and rebuilds it from several frames: NVIDIA DLSS (RTX "
+"GPUs) or AMD FSR 3.1 (any GPU). Sharper and steadier edges than the game's own scaling; the HUD "
+"stays sharp."
+msgstr ""
+"레이스를 더 낮은 해상도로 렌더링하고 여러 프레임으로 다시 구성합니다. NVIDIA DLSS(RTX GPU) 또는 AMD FSR 3.1(모든 GPU). 게임 자체 확대보다 "
+"가장자리가 더 선명하고 안정적이며, HUD는 선명하게 유지됩니다."
+
+msgctxt "UI_MENU_TEMPORAL_QUALITY"
+msgid "Upscaling quality"
+msgstr "업스케일링 품질"
+
+msgctxt "UI_MENU_TEMPORAL_QUALITY_DESC"
+msgid ""
+"The share of the screen's resolution the race renders at: Native (DLAA) 100 %, Quality 67 %, "
+"Balanced 58 %, Performance 50 %, Ultra performance 33 %. Applies at the next start."
+msgstr ""
+"화면 해상도 대비 레이스를 렌더링하는 비율입니다: 네이티브(DLAA) 100 %, 품질 67 %, 균형 58 %, 성능 50 %, 울트라 성능 33 %. 다음 시작 때 "
+"적용됩니다."
+
+msgctxt "UI_MENU_TQ_NATIVE"
+msgid "Native (DLAA)"
+msgstr "네이티브(DLAA)"
+
+msgctxt "UI_MENU_TQ_QUALITY"
+msgid "Quality"
+msgstr "품질"
+
+msgctxt "UI_MENU_TQ_BALANCED"
+msgid "Balanced"
+msgstr "균형"
+
+msgctxt "UI_MENU_TQ_PERFORMANCE"
+msgid "Performance"
+msgstr "성능"
+
+msgctxt "UI_MENU_TQ_ULTRA"
+msgid "Ultra performance"
+msgstr "울트라 성능"
+
+msgctxt "UI_MENU_DLSS_PRESET"
+msgid "DLSS model"
+msgstr "DLSS 모델"
+
+msgctxt "UI_MENU_DLSS_PRESET_DESC"
+msgid ""
+"NVIDIA's model DLSS uses: the default of the DLSS version next to the game, or presets J, K, L, M."
+msgstr "NVIDIA DLSS가 사용하는 모델입니다. 게임 옆에 있는 DLSS 버전의 기본값 또는 프리셋 J, K, L, M."
+
+msgctxt "UI_MENU_DLSS_PRESET_DEFAULT"
+msgid "Default"
+msgstr "기본값"
+
+msgctxt "UI_MENU_CAS"
+msgid "CAS sharpening"
+msgstr "CAS 샤프닝"
+
+msgctxt "UI_MENU_CAS_DESC"
+msgid ""
+"AMD's contrast adaptive sharpening of the race after DLSS or FSR 3.1, before the HUD is drawn. "
+"Needs AI upscaling on."
+msgstr "DLSS 또는 FSR 3.1 후, HUD를 그리기 전에 레이스 화면에 AMD의 대비 적응형 샤프닝을 적용합니다. AI 업스케일링을 켜야 합니다."
+
+msgctxt "UI_MENU_CAS_SHARPNESS"
+msgid "CAS strength"
+msgstr "CAS 강도"
+
+msgctxt "UI_MENU_CAS_SHARPNESS_DESC"
+msgid "How strongly CAS sharpens: 0 is the lightest touch, 100 the strongest."
+msgstr "CAS가 얼마나 강하게 선명하게 할지 정합니다. 0이 가장 약하고 100이 가장 강합니다."
 
 msgctxt "UI_MENU_GRAPHICS"
 msgid "Picture"
@@ -527,6 +694,64 @@ msgid ""
 msgstr ""
 "「자동」은 디스플레이가 HDR일 때(Windows에서는 설정 > 디스플레이 > HDR 사용) 콘솔처럼 게임 자체의 HDR 화면을 표시하며, 밝기는 시스템의 HDR 설정을 "
 "따릅니다. 「OFF」는 항상 일반 화면을 표시합니다. 즉시 적용됩니다."
+
+msgctxt "UI_MENU_HDR_TONEMAP"
+msgid "HDR tone mapper"
+msgstr "HDR 톤 매핑"
+
+msgctxt "UI_MENU_HDR_TONEMAP_DESC"
+msgid ""
+"How the scene's brightness is fitted to the display in HDR. Vanilla is the game's own curve, "
+"which never goes above 1.5 times paper white. PsychoV35 is RenoDX's: the same mid-tones and "
+"colour grade, with highlights that roll off smoothly up to the display's peak. Applies after a "
+"restart, as do peak and paper white changes while it is on."
+msgstr ""
+"HDR에서 장면의 밝기를 디스플레이에 맞추는 방식입니다. Vanilla는 게임 자체 곡선으로, 페이퍼 화이트의 1.5배를 넘지 않습니다. PsychoV35는 RenoDX의 "
+"것으로, 중간 톤과 색감은 같고 하이라이트가 디스플레이 최대 밝기까지 부드럽게 이어집니다. 다시 시작한 뒤 적용되며, 켜져 있는 동안 최대 밝기와 페이퍼 화이트 변경도 "
+"마찬가지입니다."
+
+msgctxt "UI_MENU_HDR_TONEMAP_VANILLA"
+msgid "Vanilla"
+msgstr "Vanilla"
+
+msgctxt "UI_MENU_HDR_TONEMAP_PSYCHOV"
+msgid "PsychoV35"
+msgstr "PsychoV35"
+
+msgctxt "UI_MENU_HDR_TONEMAP_MISSING"
+msgid "Its programs are made by the setup. Set the game up again (an update does it) to add them."
+msgstr "필요한 프로그램은 설정 과정에서 만들어집니다. 추가하려면 게임을 다시 설정하세요(업데이트 시에도 실행됩니다)."
+
+msgctxt "UI_MENU_HDR_NEEDS_PSYCHOV"
+msgid "Only with the PsychoV35 tone mapper. Vanilla uses the display's own values, as the console."
+msgstr "PsychoV35 톤 매핑에서만 사용할 수 있습니다. Vanilla는 콘솔처럼 디스플레이 자체 값을 사용합니다."
+
+msgctxt "UI_MENU_HDR_PEAK"
+msgid "HDR peak brightness"
+msgstr "HDR 최대 밝기"
+
+msgctxt "UI_MENU_HDR_PEAK_DESC"
+msgid ""
+"The brightest the game draws. Automatic uses the display's peak as Windows reports it. Applies at "
+"once."
+msgstr "게임이 그리는 가장 밝은 값입니다. 자동은 Windows가 보고하는 디스플레이 최대 밝기를 사용합니다. 즉시 적용됩니다."
+
+msgctxt "UI_MENU_HDR_WHITE"
+msgid "HDR paper white"
+msgstr "HDR 페이퍼 화이트"
+
+msgctxt "UI_MENU_HDR_WHITE_DESC"
+msgid ""
+"How bright white menus and the scene's mid-tones are. Automatic uses Windows' SDR content "
+"brightness, which is often much brighter than a game wants; 203 nits is the HDR reference. Lower "
+"values leave the highlights more room. Applies at once."
+msgstr ""
+"메뉴의 흰색과 장면 중간 톤의 밝기입니다. 자동은 Windows의 SDR 콘텐츠 밝기를 사용하는데, 게임에는 너무 밝은 경우가 많습니다. HDR 기준은 203니트입니다. 값을 "
+"낮추면 하이라이트 여유가 늘어납니다. 즉시 적용됩니다."
+
+msgctxt "UI_MENU_HDR_NITS"
+msgid "%s nits"
+msgstr "%s니트"
 
 msgctxt "UI_MENU_SHARPNESS"
 msgid "FSR sharpness"
@@ -619,6 +844,18 @@ msgstr ""
 "타이틀 메뉴의 로컬 통신이 LAN 플레이로 바뀌어 같은 로컬 네트워크의 다른 PC와 레이스할 수 있습니다(UDP 포트 49152, 35000). 로컬 네트워크 주소에만 "
 "연결하며 인터넷에는 연결하지 않습니다. 다음 실행부터 적용됩니다."
 
+msgctxt "UI_MENU_LAN_NET"
+msgid "LAN network"
+msgstr "LAN 네트워크"
+
+msgctxt "UI_MENU_LAN_NET_DESC"
+msgid ""
+"The network LAN play uses, for ZeroTier, N2N, Tailscale or a VPN: pick the one the other players "
+"are on. Automatic picks the best network by itself. Applies at the next start."
+msgstr ""
+"LAN 플레이에 쓸 네트워크입니다. ZeroTier, N2N, Tailscale, VPN을 쓴다면 다른 플레이어와 같은 것을 고르세요. 자동은 가장 알맞은 것을 고릅니다. "
+"다음 실행부터 적용됩니다."
+
 msgctxt "UI_MENU_VOLUME"
 msgid "Volume"
 msgstr "음량"
@@ -685,6 +922,19 @@ msgctxt "UI_MENU_RUMBLE_TRIGGERS_DESC"
 msgid "Vibrates the triggers of an Xbox controller too."
 msgstr "Xbox 컨트롤러의 트리거도 진동시킵니다."
 
+msgctxt "UI_MENU_RENHDRUM"
+msgid "HD vibration (RenHDrum)"
+msgstr "HD 진동 (RenHDrum)"
+
+msgctxt "UI_MENU_RENHDRUM_DESC"
+msgid ""
+"Plays the game's own HD vibration on player 1's DualSense, Pro Controller, Xbox One S or Steam "
+"Controller through RenHDrum, downloaded from its official release when you turn it on. Applies at "
+"the next start."
+msgstr ""
+"게임 자체의 HD 진동을 RenHDrum을 통해 플레이어 1의 DualSense, Pro 컨트롤러, Xbox One S 또는 Steam 컨트롤러에서 재생합니다. 켜면 공식 "
+"릴리스에서 다운로드됩니다. 다음 실행 시 적용됩니다."
+
 msgctxt "UI_MENU_PAD_LAYOUT"
 msgid "Button layout"
 msgstr "버튼 배치"
@@ -714,6 +964,16 @@ msgstr "Xbox(A 아래쪽)"
 msgctxt "UI_MENU_PAD_LAYOUT_IN_USE"
 msgid "in use: %s"
 msgstr "사용 중: %s"
+
+msgctxt "UI_MENU_KEYBOARD_MOUSE"
+msgid "Keyboard and mouse"
+msgstr "키보드와 마우스"
+
+msgctxt "UI_MENU_KEYBOARD_MOUSE_DESC"
+msgid ""
+"Off: the game ignores the keyboard and the mouse (controllers only) and the mouse cursor stays "
+"free. Esc still opens this menu."
+msgstr "끔: 게임이 키보드와 마우스를 무시하고(컨트롤러만 사용) 마우스 커서가 자유롭게 유지됩니다. Esc로 이 메뉴는 계속 열 수 있습니다."
 
 msgctxt "UI_MENU_MOUSE_SENS"
 msgid "Mouse camera sensitivity"
@@ -785,6 +1045,33 @@ msgstr "키보드"
 msgctxt "UI_MENU_ICONS_IN_USE"
 msgid "in use: %s"
 msgstr "사용 중: %s"
+
+msgctxt "UI_MENU_MENU_SHORTCUT"
+msgid "Menu shortcut"
+msgstr "메뉴 단축키"
+
+msgctxt "UI_MENU_MENU_SHORTCUT_DESC"
+msgid ""
+"Choose which controller input opens this menu (Start + Select or the Guide button). Keyboard "
+"defaults to F1 or Esc."
+msgstr "이 메뉴를 여는 컨트롤러 입력을 선택하세요(Start + Select 또는 Guide 버튼). 키보드는 기본적으로 F1 또는 Esc입니다."
+
+msgctxt "UI_MENU_SHORTCUT_MINUS_PLUS"
+msgid "Start + Select"
+msgstr "Start + Select"
+
+msgctxt "UI_MENU_SHORTCUT_GUIDE"
+msgid "Guide button"
+msgstr "Guide 버튼"
+
+msgctxt "UI_MENU_SHORTCUT_STEAM_NOTE"
+msgid ""
+"Note: If using the Guide button, turn off 'Guide button focuses Steam' in Steam (Settings -> "
+"Controller -> Advanced Settings).\n\nOn Windows, also turn off 'Allow your controller to open "
+"Game Bar' (Settings -> Gaming -> Game Bar)."
+msgstr ""
+"참고: Guide 버튼을 사용하는 경우 Steam의 'Guide button focuses Steam'(설정 -> 컨트롤러 -> 고급 설정)을 "
+"끄세요.\n\nWindows에서는 'Allow your controller to open Game Bar'(설정 -> 게임 -> Game Bar)도 끄세요."
 
 msgctxt "UI_BINDS_HELP"
 msgid ""
@@ -860,14 +1147,24 @@ msgstr "플레이어 %d: %s"
 msgctxt "UI_MENU_PAD_BATTERY_DESC"
 msgid ""
 "The battery of each player's controller, as the controller reports it. Some controllers report "
-"none. A Switch 2 controller over Bluetooth reports a voltage, shown as high, medium or low."
+"none. A Switch 2 controller over Bluetooth reports a voltage and an Xbox controller on Linux's "
+"xone driver a level, each shown as high, medium or low."
 msgstr ""
-"각 플레이어 컨트롤러의 배터리로, 컨트롤러가 알려주는 값입니다. 알려주지 않는 컨트롤러도 있습니다. 블루투스로 연결한 Switch 2 컨트롤러는 전압을 알려주며 높음, 보통, "
-"낮음으로 표시합니다."
+"각 플레이어 컨트롤러의 배터리로, 컨트롤러가 알려주는 값입니다. 알려주지 않는 컨트롤러도 있습니다. 블루투스로 연결한 Switch 2 컨트롤러는 전압을, Linux의 xone "
+"드라이버로 연결한 Xbox 컨트롤러는 단계를 알려주며 높음, 보통, 낮음으로 표시합니다."
 
 msgctxt "UI_MENU_PADS_NONE"
 msgid "No controller connected"
 msgstr "연결된 컨트롤러가 없습니다"
+
+msgctxt "UI_MENU_PAD_MOVE_DESC"
+msgid ""
+"Press it to trade places with the player before: this controller becomes theirs and theirs "
+"becomes this one's. Player 1's controller moves the menu. The order lasts until the game closes. "
+"On the right, the battery the controller reports, if any."
+msgstr ""
+"누르면 이전 플레이어와 자리를 바꿉니다. 이 컨트롤러는 그 플레이어의 것이 되고, 그 플레이어의 것은 이것이 됩니다. 메뉴는 플레이어 1의 컨트롤러로 조작합니다. 순서는 "
+"게임을 닫을 때까지 유지됩니다. 오른쪽은 컨트롤러가 알려 주는 배터리 잔량입니다(있는 경우)."
 
 msgctxt "UI_POWER_LOW"
 msgid "Low"
@@ -2212,6 +2509,23 @@ msgctxt "UI_GB_ERROR"
 msgid "GameBanana did not answer: %s"
 msgstr "GameBanana가 응답하지 않았습니다: %s"
 
+#. %s: the content ratings GameBanana marks the mod with (e.g. Sexual Themes).
+msgctxt "UI_GB_RATED"
+msgid "Content rating: %s"
+msgstr "콘텐츠 등급: %s"
+
+msgctxt "UI_GB_MATURE"
+msgid "NSFW mods"
+msgstr "NSFW 모드"
+
+msgctxt "UI_GB_MATURE_OBFUSCATE"
+msgid "Obfuscate"
+msgstr "가리기"
+
+msgctxt "UI_GB_MATURE_SHOW"
+msgid "Show"
+msgstr "표시"
+
 #. Under an installed mod that replaces the game's graphics settings archive (general_format).
 msgctxt "UI_MOD_WARN_GRAPHICS"
 msgid ""
@@ -2234,6 +2548,22 @@ msgid "I understand"
 msgstr "이해했습니다"
 
 #. Under a mod that changes the game's code (its .ips): the game code is built with it.
+msgctxt "UI_MOD_PLUGIN"
+msgid ""
+"Native plugin: runs its own program on your computer alongside the game. Enable it only if you "
+"trust where it comes from"
+msgstr "네이티브 플러그인: 게임과 함께 컴퓨터에서 자체 프로그램을 실행합니다. 출처를 신뢰할 수 있을 때만 켜세요"
+
+#. A mod's button beside Delete: opens the options page its plugin draws (runtime/ui/launcher/mod_page.cpp).
+msgctxt "UI_MOD_OPTIONS"
+msgid "Options"
+msgstr "옵션"
+
+#. The options page of a mod whose plugin has none for this system.
+msgctxt "UI_MOD_NO_OPTIONS"
+msgid "This mod has no options"
+msgstr "이 모드에는 옵션이 없습니다"
+
 msgctxt "UI_MOD_CODE_REBUILD"
 msgid "code: turning it on or off builds the game code again before you play (a few minutes)"
 msgstr "코드: 켜거나 끄면 플레이 전에 게임 코드를 다시 빌드합니다(몇 분)"
@@ -2483,6 +2813,18 @@ msgctxt "UI_TOOLS_STEAM_RESTART"
 msgid "Added: restart Steam to see it"
 msgstr "추가됨: 보려면 Steam을 다시 시작하세요"
 
+#. After Add to Steam, when only some profiles could be updated.
+#. printf format: keep every %... conversion, in the same order.
+msgctxt "UI_TOOLS_STEAM_PARTIAL"
+msgid "Updated %d of %d Steam profiles"
+msgstr "Steam 프로필 %d/%d개 업데이트됨"
+
+#. After Add to Steam, when only some profiles could be updated and Steam is running.
+#. printf format: keep every %... conversion, in the same order.
+msgctxt "UI_TOOLS_STEAM_PARTIAL_RESTART"
+msgid "Updated %d of %d Steam profiles. Restart Steam to see the shortcut."
+msgstr "Steam 프로필 %d/%d개 업데이트됨. 바로가기를 보려면 Steam을 다시 시작하세요."
+
 #. Why Add to Steam failed.
 msgctxt "UI_TOOLS_STEAM_NONE"
 msgid "Steam is not installed for this user"
@@ -2508,6 +2850,11 @@ msgstr "지금 확인"
 msgctxt "UI_TOOLS_CHECKING"
 msgid "Checking for a new version..."
 msgstr "새 버전을 확인하는 중..."
+
+#. The manual update check found no newer version.
+msgctxt "UI_TOOLS_UPDATE_CURRENT"
+msgid "You're up to date."
+msgstr "최신 버전입니다."
 
 #. Tools page row: %s is the version before the last update.
 #. printf format: keep every %... conversion, in the same order.
@@ -2707,3 +3054,54 @@ msgstr ""
 msgctxt "UI_LAUNCH_FOUND_FOLDER"
 msgid "folder"
 msgstr ""
+
+msgctxt "UI_LAUNCH_GPU_NONE"
+msgid "No graphics card here can run the game"
+msgstr "이 PC의 그래픽 카드로는 게임을 실행할 수 없습니다"
+
+#. printf format: keep every %... conversion, in the same order.
+msgctxt "UI_LAUNCH_GPU_OLD"
+msgid "%s: its driver offers %s, and the game needs Vulkan 1.3"
+msgstr "%s: 드라이버가 %s을(를) 제공하지만 게임에는 Vulkan 1.3이 필요합니다"
+
+#. printf format: keep every %... conversion, in the same order.
+msgctxt "UI_LAUNCH_GPU_EXT"
+msgid "%s (%s): its driver lacks %s, which the game needs"
+msgstr "%s (%s): 드라이버에 게임에 필요한 %s이(가) 없습니다"
+
+#. printf format: keep every %... conversion, in the same order.
+msgctxt "UI_LAUNCH_GPU_QUEUE"
+msgid "%s: it has no queue that does both graphics and compute"
+msgstr "%s: 그래픽과 연산을 동시에 처리하는 큐가 없습니다"
+
+#. printf format: keep every %... conversion, in the same order.
+msgctxt "UI_LAUNCH_GPU_SKIPPED"
+msgid "%s: not the one chosen in Settings, Screen, Graphics card"
+msgstr "%s: 설정 > 화면 > 그래픽 카드에서 선택한 카드가 아닙니다"
+
+#. printf format: keep every %... conversion, in the same order.
+msgctxt "UI_LAUNCH_GPU_SOFTWARE"
+msgid "%s draws on the processor, not on a graphics card: far too slow to play"
+msgstr "%s은(는) 그래픽 카드가 아니라 프로세서로 그립니다: 플레이하기에는 너무 느립니다"
+
+msgctxt "UI_LAUNCH_GPU_NO_DRIVER"
+msgid "No Vulkan driver was found."
+msgstr "Vulkan 드라이버를 찾지 못했습니다."
+
+msgctxt "UI_LAUNCH_GPU_HELP"
+msgid ""
+"The game needs Vulkan 1.3. On AMD and Intel that is Mesa 22.0 or newer, newer than Debian 11 and "
+"Ubuntu 20.04 ship; on NVIDIA, its driver 510 or newer. Some older graphics cards cannot have it "
+"at all. The setup can run now: the game starts once the driver is updated."
+msgstr ""
+"게임에는 Vulkan 1.3이 필요합니다. AMD와 Intel에서는 Mesa 22.0 이상으로, Debian 11과 Ubuntu 20.04에 포함된 것보다 새 버전입니다. "
+"NVIDIA에서는 드라이버 510 이상입니다. 일부 오래된 그래픽 카드는 아예 지원하지 않습니다. 설정은 지금 진행할 수 있으며, 드라이버를 업데이트하면 게임이 시작됩니다."
+
+msgctxt "UI_LAUNCH_GPU_HELP_WIN"
+msgid ""
+"The game needs Vulkan 1.3: install the latest driver from your graphics card's maker (AMD, Intel "
+"or NVIDIA; on NVIDIA, 510 or newer). Some older graphics cards cannot have it at all. The setup "
+"can run now: the game starts once the driver is updated."
+msgstr ""
+"게임에는 Vulkan 1.3이 필요합니다. 그래픽 카드 제조사(AMD, Intel 또는 NVIDIA)의 최신 드라이버를 설치하세요(NVIDIA는 510 이상). 일부 오래된 "
+"그래픽 카드는 아예 지원하지 않습니다. 설정은 지금 진행할 수 있으며, 드라이버를 업데이트하면 게임이 시작됩니다."

@@ -12,6 +12,8 @@
 //     --probe-nvn, --probe-nvn-tex, --probe-window, --probe-vkmem, --probe-vkexec    graphics probes
 //     --probe-astc      the compute ASTC decoder against astc_decode_ldr; needs no game files
 //     --probe-framegen  frame generation's passes on two pictures (MKW_FG_PROBE=DIR); needs no game files
+//     --probe-oflow     hardware optical flow against a known synthetic translation; MKW_FG_NVOF=1
+//     --probe-fsr-fg    real FSR generation on analytical geometry and shading motion, without game assets
 //     --probe-gpu-clocks  whether the driver lowers the GPU clock in idle gaps (MKW_CLK_FILL, MKW_GPU_CLOCKS); no game files
 
 //     --boot            run the game to the first NVN call
@@ -127,9 +129,9 @@ static const char *log_name_own(void) {
     return n;
 }
 
-// Opens the log file for a game run (game = 1) and writes the buffered lines to it; anything else drops them. Runs on
-// the main thread before the boot starts other threads.
-static void log_open(int game) {
+// Opens the log file for a game run or the start screen (game = 1) and writes the buffered lines to it; anything else
+// drops them. Runs on the main thread before the boot starts other threads.
+static void log_open(int game, const char *own) {
     char dir[PLAT_PATH_MAX * 3], from[PLAT_PATH_MAX * 3 + 16], to[PLAT_PATH_MAX * 3 + 16];
     char *cut = NULL;
     if (game && !plat_stderr_path(dir, sizeof dir) && *cfg_game_dir()) {
@@ -142,7 +144,6 @@ static void log_open(int game) {
         // A run that is not the player's (the setup's warm-up, tools/prepare/prepare.py) names its own file and leaves
         // mkw.log and its rotation alone: else updating pushed the player's crash out of mkw.log, the file a report
         // attaches and the start screen reads (#437, 16/11/2026: the attached mkw.log was the 0.1.12 warm-up)
-        const char *own = log_name_own();
         if (own) {
             snprintf(g_log_path, sizeof g_log_path, "%s/%s.log", dir, own);
         } else {
@@ -169,6 +170,12 @@ static void log_open(int game) {
     // commit no release has tells a report from a build with local changes (#88 on 11/11/2026: a log line of a
     // transcoder that is in no commit)
     rt_log("log: %s (MKW Recomp %s)", g_log_path, rt_port_version);
+    unsigned ssf = 0;   // Windows 0xC0000409/0xD exits: is hardware stack protection on (platform.h)
+    int ss = plat_shadow_stack(&ssf);
+    if (ss == 0)
+        rt_log("host: hardware stack protection %s for this process (flags 0x%x: strict %u, context IP check %u)",
+               ssf & 1 ? "ON" : "off", ssf, (ssf >> 4) & 1, (ssf >> 2) & 1);
+    else if (ss > 0) rt_log("host: hardware stack protection unknown (GetProcessMitigationPolicy error %d)", ss);
 }
 
 static void parse_trace(void) {
@@ -229,12 +236,21 @@ void rt_udf(Cpu *c, uint64_t pc) {
 // FMA or BMI2 (AMD FX, Intel before Haswell) the first such instruction kills the process before any log or window:
 // issue #262 (FX-8320) only saw mkw.exe not open. This runs first of all constructors (101; the others, e.g.
 // tick_scale_init's 128-bit multiply, may already use BMI2) and is itself built for the baseline x86-64.
+// The -noavx2 package (build.py --cpu noavx2, x86-64-v2) asks only for SSE4.2.
+#ifdef __AVX2__
+#define CPU_OK() (__builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma") && __builtin_cpu_supports("bmi2"))
+#define CPU_MSG "This processor lacks AVX2, which this mkw-recomp package needs. Download the package whose name ends in " \
+                "-noavx2 from https://github.com/adriadam10/mkw-recomp/releases/latest (more in " \
+                "https://github.com/adriadam10/mkw-recomp/discussions/82)"
+#else
+#define CPU_OK() __builtin_cpu_supports("sse4.2")
+#define CPU_MSG "This processor lacks SSE4.2, which even the -noavx2 package of mkw-recomp needs (an AMD Phenom or an " \
+                "Intel Core 2 is too old)."
+#endif
 __attribute__((constructor(101), target("arch=x86-64"))) static void require_x86_64_v3(void) {
     __builtin_cpu_init();
-    if (__builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma") && __builtin_cpu_supports("bmi2")) return;
-    const char *msg = "This processor lacks AVX2, which mkw-recomp needs for now (for example an AMD FX or an Intel "
-                      "Core older than the 4th generation). A version without it is planned: "
-                      "https://github.com/adriadam10/mkw-recomp/discussions/82";
+    if (CPU_OK()) return;
+    const char *msg = CPU_MSG;
     fprintf(stderr, "cpu: %s\n", msg);
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "mkw-recomp", msg, NULL);
     _Exit(3);
@@ -514,10 +530,10 @@ static int selftest(void) {
 }
 
 static int usage(const char *argv0) {
-    fprintf(stderr, "usage: %s [--exefs DIR] [--romfs DIR|FILE.nup|FILE.nx] [--nup FILE] [--profile DIR] [--launcher | --play | --selftest | --probe-loader | "
+    fprintf(stderr, "usage: %s [--exefs DIR] [--romfs DIR|FILE.nup|FILE.nx] [--nup FILE] [--profile DIR] [--mod NAME]... [--launcher | --play | --selftest | --probe-loader | --probe-plugin | "
                     "--probe-cfg | --probe-writewatch | --probe-locks | --probe-kernel | --probe-audio | --probe-services | --probe-fs | --probe-gfx-abi | "
                     "--probe-nvn | --probe-nvn-tex | --probe-window | --probe-vkmem | "
-                    "--probe-vkexec | --probe-astc | --probe-framegen | --probe-gpu-clocks | --probe-fps | --probe-discord | --probe-dsu | --probe-texpre | --texpre | --prewarm | --boot |--seconds S [--shot PNG]]\n", argv0);
+                    "--probe-vkexec | --probe-astc | --probe-framegen | --probe-gpu-clocks | --probe-fps | --probe-oflow | --probe-fsr-fg | --probe-merge | --probe-spill | --probe-share | --probe-discord | --probe-dsu | --probe-texpre | --texpre | --prewarm | --boot |--seconds S [--shot PNG]]\n", argv0);
     return 2;
 }
 
@@ -556,6 +572,20 @@ static void portable_paths(RtConfig *c) {
     }
 }
 
+// name is one of the comma-separated entries of list (spaces around an entry ignored, as plugins_load reads it)
+static int mods_list_has(const char *list, const char *name) {
+    size_t n = strlen(name);
+    for (const char *s = list; *s;) {
+        const char *end = strchr(s, ','), *next = end ? end + 1 : s + strlen(s);
+        if (!end) end = next;
+        while (s < end && (*s == ' ' || *s == '\t')) s++;
+        while (end > s && (end[-1] == ' ' || end[-1] == '\t')) end--;
+        if ((size_t)(end - s) == n && !memcmp(s, name, n)) return 1;
+        s = next;
+    }
+    return 0;
+}
+
 // The start screen (ui/launcher/launcher.cpp) comes first in the player's build (no linked game code) on a plain start, and in
 // build/mkw with --launcher. --play, MKW_NO_LAUNCHER=1 or any other mode skip it; Play runs the process again with
 // MKW_LAUNCHED=1, so the game claims its address space in a fresh process (and on Windows the window's libraries are
@@ -589,6 +619,12 @@ void launcher_refresh_romfs(void) {
 
 static int run_launcher(int argc, char **argv) {
     cfg_init();   // mkw.ini: the settings pages read and write it
+    // logs/launcher.log, with the crash handler: a start screen that stopped before its window showed left nothing on
+    // disk, as the game's mkw.log only opens in the game's own process (#634, 19/11/2026: "didnt find any log"). Its
+    // own name leaves mkw.log for the last-run notice. Keep the default local so relaunches cannot inherit it.
+    const char *log_name = log_name_own();
+    log_open(1, log_name ? log_name : "launcher");
+    plat_crash_hook(crash_handler);
     // the Mods page merges against the same romfs the game will boot: argv wins, else MKW_ROMFS / mkw.ini,
     // else the selected installation, else the baked-in default
     for (int i = 1; i + 1 < argc; i++)
@@ -615,7 +651,8 @@ static int run_launcher(int argc, char **argv) {
     if (exefs) launcher_set_exefs(exefs);
     for (int i = 1; i + 1 < argc; i++)
         if (!strcmp(argv[i], "--gb-install")) launcher_gb_install(argv[i + 1]);
-    if (launcher_run() != LAUNCHER_PLAY) return 0;
+    int r = launcher_run();
+    if (r != LAUNCHER_PLAY) return r == LAUNCHER_FAILED ? 70 : 0;   // 70 as rt_fatal's
     plat_setenv("MKW_LAUNCHED", "1");
     plat_reexec();
 }
@@ -638,11 +675,18 @@ static int run_runtime(int argc, char **argv) {
     }
     // --replay DIR [options]: a capture (runtime/gfx/cap) through the back end, without the game
     if (argc >= 2 && !strcmp(argv[1], "--replay")) {
-        log_open(0);
+        log_open(0, NULL);
         return cap_replay_main(argc - 2, argv + 2);
     }
     const char *mode = NULL;
+    static char extra_mods[1024];   // --mod NAME, repeatable: added to the Mods page's enabled list for this run
     for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "--mod")) {
+            if (++i == argc || strchr(argv[i], ',')) return usage(argv[0]);
+            size_t len = strlen(extra_mods);
+            snprintf(extra_mods + len, sizeof extra_mods - len, "%s%s", len ? "," : "", argv[i]);
+            continue;
+        }
         // --romfs takes the loose romfs/ folder or a packed dump, .nup or .nx (romfs.c); --nup is the same
         const char **path = !strcmp(argv[i], "--exefs") ? &cfg.exefs
                           : !strcmp(argv[i], "--romfs") || !strcmp(argv[i], "--nup") ? &cfg.romfs
@@ -667,11 +711,29 @@ static int run_runtime(int argc, char **argv) {
         }
     }
     if (cfg.shot && !cfg.seconds) return usage(argv[0]);
+    if (*extra_mods) {   // another launcher starts the game with its mod on, without touching the player's mkw.ini
+        // a --mod the player also enabled is listed once: its plugin would otherwise load twice
+        const char *on = cfg_get("MKW_MODS");
+        char list[4096];
+        snprintf(list, sizeof list, "%s", on && *on ? on : "");
+        char extra[sizeof extra_mods];
+        snprintf(extra, sizeof extra, "%s", extra_mods);
+        for (char *m = extra, *next; m && *m; m = next) {
+            next = strchr(m, ',');
+            if (next) *next++ = 0;
+            if (*m && !mods_list_has(list, m)) {
+                size_t n = strlen(list);
+                snprintf(list + n, sizeof list - n, "%s%s", n ? "," : "", m);
+            }
+        }
+        plat_setenv("MKW_MODS", list);
+    }
     if (cfg.seconds && mode) return usage(argv[0]);
     // the setup's warm step (--prewarm) keeps its log too, as logs/warm.log (MKW_LOG_NAME): until 18/11/2026 it went
     // nowhere, and prepare.py drops its output, so a prewarm that failed on a player's PC left no trace. Only with its
     // own name: a --prewarm by hand must not rotate the player's mkw.log
-    log_open(!mode || (!strcmp(mode, "--prewarm") && log_name_own()));
+    const char *log_name = log_name_own();
+    log_open(!mode || (!strcmp(mode, "--prewarm") && log_name), log_name);
     // the player the launcher picked (core/base/players.h): its account and save; the lock stays on the folder
     static char player_profile[PLAT_PATH_MAX * 2];
     cfg.profile_base = cfg.profile;
@@ -687,6 +749,7 @@ static int run_runtime(int argc, char **argv) {
     if (!strcmp(mode, "--probe-cfg")) return probe_cfg();
     if (!strcmp(mode, "--probe-writewatch")) return probe_writewatch();
     if (!strcmp(mode, "--probe-locks")) return probe_locks();
+    if (!strcmp(mode, "--probe-plugin")) return probe_plugin();
     if (!strcmp(mode, "--probe-kernel")) return probe_kernel();
     if (!strcmp(mode, "--probe-audio")) return probe_audio();
     if (!strcmp(mode, "--probe-services")) return probe_services();
@@ -701,8 +764,14 @@ static int run_runtime(int argc, char **argv) {
     if (!strcmp(mode, "--probe-framegen")) return probe_framegen();
     if (!strcmp(mode, "--probe-gpu-clocks")) return probe_gpu_clocks();
     if (!strcmp(mode, "--probe-fps")) return probe_fps();
+    if (!strcmp(mode, "--probe-oflow")) return probe_oflow();
+    if (!strcmp(mode, "--probe-fsr-fg")) return probe_fsr_fg();
+    if (!strcmp(mode, "--probe-merge")) return probe_merge();
+    if (!strcmp(mode, "--probe-spill")) return probe_spill();
+    if (!strcmp(mode, "--probe-share")) return probe_share();
     if (!strcmp(mode, "--probe-discord")) return probe_discord();
     if (!strcmp(mode, "--probe-dsu")) return probe_dsu();
+    if (!strcmp(mode, "--probe-pads")) return probe_pads();
     if (!strcmp(mode, "--probe-vkdevice")) return probe_vkdevice();
 
     if (!strcmp(mode, "--probe-texpre")) return probe_texpre();

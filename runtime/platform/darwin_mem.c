@@ -8,7 +8,7 @@
 // the two lands before plat_mem_written returns, so the caller reads it; every later write faults and is reported next
 // time. (Protecting first and clearing after loses a write that faults and completes between the two.) The kernel
 // writing into a protected page (read(2) into a guest buffer) fails with EFAULT instead of faulting: callers put
-// plat_mem_will_write and plat_mem_wrote around those calls (memory.c mem_kernel_write). In between the pages are busy:
+// plat_mem_will_write and plat_mem_wrote around those calls (memory.c mem_io_begin). In between the pages are busy:
 // a report lists a written one once and clears it, as the contract says (vk_mem_gen.c queries a range again while the
 // answer is full, so a page reported again and again never lets it end: 20/11/2026, 369 859 queries a frame), but
 // leaves it writable, UNARMED; plat_mem_wrote marks the unarmed pages written again, so the kernel's bytes and any
@@ -23,7 +23,9 @@
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/ucontext.h>
+#include <unistd.h>
 
 #define PAGE_BYTES 4096ull
 #define GUEST_END (1ull << 39)
@@ -409,3 +411,44 @@ void *plat_aligned_alloc(size_t size, size_t align) {
     return posix_memalign(&p, align, size) ? NULL : p;
 }
 void plat_aligned_free(void *p) { free(p); }
+
+// ---- added with upstream 0.1.18 (platform.h): what Darwin can do of the Linux pieces, the rest refused as on Windows
+
+// Darwin has no MADV_DONTNEED that zeroes a private page (MADV_FREE may keep the bytes), so pages are not dropped here:
+// memory_spill.c keeps them (0, as on Windows).
+int plat_mem_drop(uint64_t addr, uint64_t n) { (void)addr, (void)n; return 0; }
+void plat_mem_name(const void *p, size_t n, const char *name) { (void)p, (void)n, (void)name; }   // no anon names here
+
+int64_t plat_mem_resident(const void *p, size_t n) {
+    char v[4096];   // 64 MiB of 16 KiB pages or 16 MiB of 4 KiB pages per call
+    const size_t pg = (size_t)getpagesize();
+    int64_t in = 0;
+    for (size_t off = 0; off < n; off += sizeof v * pg) {
+        size_t len = n - off < sizeof v * pg ? n - off : sizeof v * pg;
+        if (mincore((char *)p + off, len, v)) return -1;
+        for (size_t i = 0; i < (len + pg - 1) / pg; i++) in += (v[i] & MINCORE_INCORE) ? (int64_t)pg : 0;
+    }
+    return in;
+}
+
+// mach_vm_read_overwrite copies through the kernel and fails instead of faulting on an unmapped or inaccessible page.
+int plat_mem_read(uint64_t addr, void *out, size_t n) {
+    mach_vm_size_t got = 0;
+    return mach_vm_read_overwrite(mach_task_self(), (mach_vm_address_t)addr, (mach_vm_size_t)n,
+                                  (mach_vm_address_t)(uintptr_t)out, &got) == KERN_SUCCESS && got == n;
+}
+
+int plat_shadow_stack(unsigned *flags) { (void)flags; return -1; }   // Windows only
+
+// Zero-copy pools (vk_mem_zc.c) need Linux's udmabuf: not here.
+int plat_shared_open(uint64_t size, PlatShared *s, const char **why) {
+    *s = (PlatShared){.memfd = -1, .dmabuf = -1, .size = size};
+    *why = "no udmabuf on macOS";
+    return 0;
+}
+void plat_shared_close(PlatShared *s) { *s = (PlatShared){.memfd = -1, .dmabuf = -1}; }
+int plat_mem_share(uint64_t addr, uint64_t n, const PlatShared *s, uint64_t off) {
+    (void)addr, (void)n, (void)s, (void)off;
+    return 0;
+}
+uint8_t *plat_mem_shared_at(uint64_t addr) { (void)addr; return NULL; }

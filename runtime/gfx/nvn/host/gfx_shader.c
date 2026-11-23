@@ -7,6 +7,7 @@
 // Reflection: every shader that enters the cache goes through gfx_shader_reflect (gfx_shader_refl.c); the gfx.h
 // accessors are at the end of the file.
 #include <ctype.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -108,6 +109,7 @@ static void prepared_init(void *param) {
         snprintf(prepared_dir, sizeof prepared_dir, "%s/spirv", cfg_game_dir());
     }
     rt_log("gfx_shader: prepared SPIR-V from %s", prepared_dir);
+    gfx_shader_pack_open(prepared_dir);
 }
 
 static void prepared_paths(void) {
@@ -115,18 +117,96 @@ static void prepared_paths(void) {
     plat_once(&once, prepared_init, NULL);
 }
 
-static GfxShader *prepared_load(const uint8_t key[32], const uint8_t *control) {
+// A program's prepared file of kind 0 .spv, 1 .res.json, 2 .cs.spv: from spirv/shaders.pack, else <key><suffix>.
+static uint8_t *prepared_read(const uint8_t key[32], int kind, uint64_t *size) {
+    static const char *const suffix[] = {".spv", ".res.json", ".cs.spv"};
+    uint8_t *b;
+    if (gfx_shader_pack_read(key, kind, &b, size)) return b;
     char hex[65], p[PATH_CAP + 80];
     gfx_shader_key_hex(key, hex);
+    snprintf(p, sizeof p, "%s/%s%s", prepared_dir, hex, suffix[kind]);
+    return read_file(p, size);
+}
+
+// MKW_HDR_TONEMAP=psychov: the game's final tone curve programs as tools/shaders/renodx.py rewrote them (RenoDX's
+// PsychoV35 in their HDR mode), from <spirv>-renodx (beside spirv/, so its shaders.pack stays current); NULL for the
+// game's own. Read once: the pipelines keep the programs they were built with, so it takes effect after a restart.
+static char tonemap_path[PATH_CAP + 16];
+static void tonemap_init(void *param) {
+    (void)param;
+    if (strcmp(cfg_value("MKW_HDR_TONEMAP"), "psychov")) return;
+    snprintf(tonemap_path, sizeof tonemap_path, "%s-renodx", prepared_dir);
+    rt_log("gfx_shader: HDR tone mapper PsychoV35 (%s)", tonemap_path);
+}
+static const char *tonemap_dir(void) {
+    static PlatOnce once = PLAT_ONCE_INIT;
+    plat_once(&once, tonemap_init, NULL);
+    return tonemap_path[0] ? tonemap_path : NULL;
+}
+
+// The display's headroom for those programs: peak over paper white as the game is told them (gfx_hdr_headroom), 0
+// when unknown (the programs then keep the game's own 1.5). Taken once, at the first program: a program read again
+// after its SPIR-V was released (spirv_reload) gets the same words as the first time.
+static float headroom_v;
+static void headroom_init(void *param) {
+    (void)param;
+    headroom_v = gfx_hdr_headroom();
+    rt_log("gfx_shader: RenoDX headroom %.2f (peak over paper white)", headroom_v);
+}
+static float rdx_headroom(void) {
+    static PlatOnce once = PLAT_ONCE_INIT;
+    plat_once(&once, headroom_init, NULL);
+    return headroom_v;
+}
+
+// The constants renodx.py declares (gfx_rdx_patch, gfx_rdx.c). RDX_SPLIT_ID: MKW_RDX_SPLIT=<pixels>, the picture left
+// of it keeps the game's curve, to compare the two in one frame.
+enum { RDX_HEADROOM_ID = 30000, RDX_SPLIT_ID = 30001 };
+
+// A program's SPIR-V as the runtime uses it: the RenoDX one with its constants set when the tone mapper is on and
+// renodx.py made one (the same bindings and interface as the game's: it edits only the end), else the prepared one.
+// prepared_load and spirv_reload both read through here, so a released program comes back with the same words.
+static uint8_t *prepared_spv(const uint8_t key[32], uint64_t *size, int log) {
+    const char *tm = tonemap_dir();
+    if (tm) {
+        char hex[65], p[PATH_CAP + 96];
+        gfx_shader_key_hex(key, hex);
+        snprintf(p, sizeof p, "%s/%s.spv", tm, hex);
+        uint8_t *spv = read_file(p, size);
+        if (spv && *size % 4 == 0) {
+            float h = rdx_headroom();
+            int ok = gfx_rdx_patch((uint32_t *)spv, *size / 4, RDX_HEADROOM_ID, h);
+            const char *split = cfg_get("MKW_RDX_SPLIT");
+            if (split && *split) gfx_rdx_patch((uint32_t *)spv, *size / 4, RDX_SPLIT_ID, (float)atof(split));
+            if (log) rt_log("gfx_shader: %s from RenoDX, headroom %.2f%s", hex, h, ok ? "" : " (no constant to set)");
+            return spv;
+        }
+        free(spv);
+        snprintf(p, sizeof p, "%s/%s.none", tm, hex);
+        if (log && plat_file_exists(p)) rt_log("gfx_shader: %s is a tone curve renodx.py could not edit: the game's", hex);
+    }
+    return prepared_read(key, 0, size);
+}
+
+// From the preload until the release, prepared_load hashes a fragment or compute program while its bytes are in hand
+// (the release may free them). A program loaded after the release keeps its SPIR-V and is hashed from it when asked:
+// hashing it at load would only add a pass to the thread that loads it, often the drawing one.
+static volatile int32_t hash_at_load;
+
+static uint64_t fnv1a(const uint8_t *b, uint64_t n) {
+    uint64_t h = 0xcbf29ce484222325ull;
+    for (uint64_t k = 0; k < n; k++) h = (h ^ b[k]) * 0x100000001b3ull;
+    return h;
+}
+
+static GfxShader *prepared_load(const uint8_t key[32], const uint8_t *control) {
     uint64_t spv_size = 0, res_size = 0;
-    snprintf(p, sizeof p, "%s/%s.res.json", prepared_dir, hex);
-    uint8_t *res = read_file(p, &res_size);
+    uint8_t *res = prepared_read(key, 1, &res_size);
     if (!res || !reflection_valid((const char *)res, res_size)) {
         free(res);
         return NULL;
     }
-    snprintf(p, sizeof p, "%s/%s.spv", prepared_dir, hex);
-    uint8_t *spv = read_file(p, &spv_size);
+    uint8_t *spv = prepared_spv(key, &spv_size, 1);
     uint32_t magic = 0;
     if (spv && spv_size >= 20) memcpy(&magic, spv, 4);
     if (!spv || spv_size % 4 || magic != 0x07230203 || !spirv_complete((const uint32_t *)spv, spv_size / 4)) {
@@ -151,7 +231,19 @@ static GfxShader *prepared_load(const uint8_t key[32], const uint8_t *control) {
         }
     }
     gfx_shader_reflect(s);
+    if (s->stage == GFX_STAGE_CS && !s->cs_known) {
+        // loaded by key (a prewarm) from a translation older than its "cs_table": its resources would sit in the
+        // wrong slots, and the cache would keep it so for the game's dispatch. Left out: the game loads it with its
+        // control.
+        shader_free(s);
+        return NULL;
+    }
     s->spirv_state = SPIRV_PREPARED;
+    // A fragment or compute program's hash while the bytes are in hand, if the release may free them (hash_at_load):
+    // vk_temporal asks for it on draws and on the upscale's dispatch (with an engine on or a scaled scene), which after
+    // the release would read the program back on the drawing thread. Other stages' only a trace asks for.
+    if ((s->stage == GFX_STAGE_FS || s->stage == GFX_STAGE_CS) && __atomic_load_n(&hash_at_load, __ATOMIC_RELAXED))
+        s->spirv_fnv = fnv1a(spv, spv_size);
     return gfx_shader_insert(s);
 }
 
@@ -234,28 +326,73 @@ void gfx_shader_prewarm(const uint8_t (*iids)[32], size_t n, const GfxShader **o
            (long long)PW.miss, nt + 1);
 }
 
+// ---- every program of shaders.pack, loaded while the boot prewarm creates the device (vk_pipe_keys.c prewarm_run):
+// the pairs prewarm reads them all, and they need no device. pack-boot2 (18/11/2026, file cache cold, Windows PC): the
+// device took 7.2 s and the load 2.7 s more after it.
+static struct { uint8_t (*ids)[32]; const GfxShader **out; size_t n; } PL;
+
+static void preload_main(void *arg) {
+    (void)arg;
+    gfx_shader_prewarm((const uint8_t(*)[32])PL.ids, PL.n, PL.out);
+}
+
+PlatThread *gfx_shader_preload_start(void) {
+    prepared_paths();
+    PL.n = gfx_shader_pack_keys(&PL.ids);
+    PL.out = PL.n ? calloc(PL.n, sizeof *PL.out) : NULL;
+    __atomic_store_n(&hash_at_load, 1, __ATOMIC_RELAXED);   // until the release (the thread's start orders it)
+    PlatThread *t = PL.out ? plat_thread_new(preload_main, NULL, "shader preload") : NULL;
+    if (!t) free(PL.ids), free(PL.out), PL.ids = NULL, PL.out = NULL;
+    return t;
+}
+
+void gfx_shader_preload_join(PlatThread *t) {
+    if (!t) return;
+    plat_thread_join(t);
+    free(PL.ids), free(PL.out), PL.ids = NULL, PL.out = NULL;
+}
+
 // ---- SPIR-V released after the prewarm
 // The pairs prewarm (vk_pipe_pairs.c) loads every program of the copy, 306 MiB of SPIR-V on the 660M (pk-mem,
-// 17/11/2026), to build their libraries; most are never drawn in a session. Those the prewarm alone read are freed
-// after it and read again from their file if a draw asks for one.
+// 17/11/2026), to build their libraries; most are never drawn in a session. The pairs and the key records' prewarm
+// read them quietly, so all but what something else read are freed after both (after a stall the records' shaders
+// stay: gfx_shader_spirv_keep). The hash and the bindings a draw checks are kept on the shader. A program freed is read
+// again from its file when a new pipeline needs it, on its worker (most of the 32 or more read-backs at the title,
+// 23/11/2026), and on the drawing thread when a draw makes a new integer variant (inputs, outputs or images: 2 at the
+// title), builds a compute pipeline at its dispatch, builds the libraries it waits for (MKW_PIPE_WAIT=draw), makes an
+// MKW_SPEC variant or checks a binding of 64 or more.
 static PlatMutex spirv_lock = PLAT_MUTEX_INIT;   // a release against a read back
 static _Thread_local int spirv_quiet;
+static volatile int32_t n_reloads;
 
 void gfx_shader_spirv_quiet(int on) { spirv_quiet = on; }
 
+void gfx_shader_spirv_keep(const GfxShader *s) { plat_cas32(&((GfxShader *)s)->spirv_state, SPIRV_KEPT, SPIRV_PREPARED); }
+
+// The file is read outside spirv_lock, which a read back then holds only to put the bytes in place: a drawing thread's
+// does not wait for the workers' preads.
 static void spirv_reload(GfxShader *s) {
+    uint64_t n = 0;
+    uint8_t *spv = prepared_spv(s->key, &n, 0);
+    char hex[65];
+    gfx_shader_key_hex(s->key, hex);
+    if (!spv || n != s->words * 4)
+        rt_fatal("gfx_shader: %s/%s.spv changed or went missing since it was loaded", prepared_dir, hex);
     plat_mutex_lock(&spirv_lock);
-    if (__atomic_load_n(&s->spirv_state, __ATOMIC_ACQUIRE) == SPIRV_RELEASED) {
-        char hex[65], p[PATH_CAP + 80];
-        gfx_shader_key_hex(s->key, hex);
-        snprintf(p, sizeof p, "%s/%s.spv", prepared_dir, hex);
-        uint64_t n = 0;
-        uint8_t *spv = read_file(p, &n);
-        if (!spv || n != s->words * 4) rt_fatal("gfx_shader: %s changed or went missing since it was loaded", p);
+    int ours = __atomic_load_n(&s->spirv_state, __ATOMIC_ACQUIRE) == SPIRV_RELEASED;
+    if (ours) {
         s->spirv = (uint32_t *)spv;
         __atomic_store_n(&s->spirv_state, SPIRV_KEPT, __ATOMIC_RELEASE);
     }
     plat_mutex_unlock(&spirv_lock);
+    if (!ours) {   // another thread read it back first
+        free(spv);
+        return;
+    }
+    int32_t k = plat_inc32(&n_reloads);   // which thread pays for it, and how often
+    if (k <= 16 || !(k & (k - 1)))
+        rt_log("gfx_shader: %s read back after the release, %llu bytes on thread %u (%d so far)", hex, (unsigned long long)n,
+               plat_thread_id(), k);
 }
 
 const uint32_t *gfx_shader_spirv(const GfxShader *cs, uint64_t *words) {
@@ -267,26 +404,87 @@ const uint32_t *gfx_shader_spirv(const GfxShader *cs, uint64_t *words) {
     return s->spirv;
 }
 
-// Frees the SPIR-V of every prepared shader nothing but the prewarm has read. The caller has joined the prewarm's
-// threads: a quiet read never takes the state, so one running now could read freed memory.
+// FNV-1a 64 of the SPIR-V bytes, kept on the shader: a fragment or compute program's computed when it is loaded
+// (prepared_load), the others' on the first call. vk_temporal.c identifies the game's SMAA and upscale programs by it on
+// every draw. It was a 512-slot table keyed by pointer, and with the boot prewarm's
+// ~4700 shaders (or an unlucky heap layout) its collisions rehashed whole programs on the replay thread: +1 ms a frame
+// in the race (pf-fast/pf-slow sampled profiles, 16/11/2026). Concurrent first calls store the same value.
+uint64_t gfx_shader_spirv_fnv(const GfxShader *s) {
+    uint64_t h = __atomic_load_n(&s->spirv_fnv, __ATOMIC_RELAXED);
+    if (h) return h;
+    uint64_t words = 0;
+    const uint8_t *b = (const uint8_t *)gfx_shader_spirv(s, &words);   // read back if the prewarm's release freed it
+    h = b ? fnv1a(b, words * 4) : 0xcbf29ce484222325ull;
+    __atomic_store_n(&((GfxShader *)s)->spirv_fnv, h, __ATOMIC_RELAXED);
+    return h;
+}
+
+int gfx_shader_bindings(const GfxShader *s, uint64_t *mask) {
+    *mask = s->binding_mask;
+    return s->binding_known;
+}
+
+// The SPIR-V a release took: freed on a thread of its own, as nothing points at it any more.
+typedef struct { size_t n; uint64_t bytes, before; void *p[]; } Released;
+
+static void release_free(Released *r) {
+    uint64_t t0 = plat_now_ms(), after = 0, priv = 0;
+    for (size_t i = 0; i < r->n; i++) free(r->p[i]);
+    plat_heap_trim();   // ~28 KiB blocks: without it the C heap keeps the pages
+    plat_process_memory(&after, &priv);
+    rt_log("gfx_shader: released %.0f MiB of SPIR-V only the prewarm read; resident %.0f -> %.0f MiB (freed in %llu ms)",
+           (double)r->bytes / (1 << 20), (double)r->before / (1 << 20), (double)after / (1 << 20),
+           (unsigned long long)(plat_now_ms() - t0));
+    free(r);
+}
+
+static PlatEvent release_done;   // manual: set when the release's thread has freed what it took
+static int release_thread;       // that thread was started
+
+static void release_main(void *arg) {
+    plat_thread_background();   // off the frame's fast cores (MKW_FAST_CORES)
+    plat_thread_priority(PLAT_PRIO_BELOW_NORMAL);
+    release_free(arg);
+    plat_event_set(&release_done);
+}
+
+// mkw --prewarm and the probes end right after the pipelines' teardown: not while that thread is in the C heap.
+void gfx_shader_spirv_release_wait(void) {
+    if (release_thread) plat_event_wait(&release_done);
+}
+
+// Releases the SPIR-V of every prepared shader nothing but the prewarm has read. No quiet reader of a prepared shader
+// may still run, as a quiet read never takes the state: the prewarm's threads are joined, or the shaders they read are
+// kept (gfx_shader_spirv_keep). Under the locks only the states change and the pointers are taken, so every shader is
+// released when this returns; the frees come after, on a thread of their own: 340 MiB of ~30 KiB blocks took 126 ms
+// on Windows (each gives its pages back), which the boot waited for, holding a draw's read back and a new shader's
+// insert as long.
 uint64_t gfx_shader_spirv_release(void) {
-    uint64_t bytes = 0, before = 0, after = 0, priv = 0;
-    plat_process_memory(&before, &priv);
+    uint64_t priv = 0;
+    __atomic_store_n(&hash_at_load, 0, __ATOMIC_RELAXED);   // what loads from now on is never released
+    size_t cap = (size_t)gfx_shader_count() + 1024;   // shaders inserted meanwhile stay prepared
+    Released *r = malloc(sizeof *r + cap * sizeof *r->p);
+    if (!r) {
+        rt_log("gfx_shader: no memory for the list of SPIR-V to release: it stays");
+        return 0;
+    }
+    r->n = 0, r->bytes = 0;
+    plat_process_memory(&r->before, &priv);
     plat_mutex_lock(&spirv_lock);
     plat_mutex_lock_shared(&cache_lock);
     for (int b = 0; b < BUCKETS; b++)
-        for (GfxShader *s = buckets[b]; s; s = s->next)
+        for (GfxShader *s = buckets[b]; s && r->n < cap; s = s->next)
             if (plat_cas32(&s->spirv_state, SPIRV_RELEASED, SPIRV_PREPARED) == SPIRV_PREPARED) {
-                bytes += s->words * 4;
-                free(s->spirv);
+                r->bytes += s->words * 4;
+                r->p[r->n++] = s->spirv;
                 s->spirv = NULL;
             }
     plat_mutex_unlock_shared(&cache_lock);
     plat_mutex_unlock(&spirv_lock);
-    plat_heap_trim();   // ~28 KiB blocks: without it the C heap keeps the pages
-    plat_process_memory(&after, &priv);
-    rt_log("gfx_shader: released %.0f MiB of SPIR-V only the prewarm read; resident %.0f -> %.0f MiB",
-           (double)bytes / (1 << 20), (double)before / (1 << 20), (double)after / (1 << 20));
+    uint64_t bytes = r->bytes;
+    plat_event_init(&release_done, 1, 0);
+    release_thread = 1;
+    if (!plat_thread_spawn(release_main, r, "spirv free", 0)) release_thread = 0, release_free(r);   // r: the thread's
     return bytes;
 }
 
@@ -336,10 +534,12 @@ const GfxShader *gfx_shader_variant(const GfxShader *s, const uint32_t *val, con
         free(w);
         return NULL;
     }
-    GfxShader *v = malloc(sizeof *v);
+    GfxShader *v = calloc(1, sizeof *v);
     if (!v) rt_fatal("gfx_shader: out of memory");
-    *v = *s;
-    v->next = NULL, v->spirv = w, v->spirv_state = SPIRV_KEPT, v->variant_of = s;
+    // Another replay worker can memoize the generic program's hash while this
+    // variant is made. Do not read that atomic memo through a whole-struct copy.
+    memcpy(v, s, offsetof(GfxShader, spirv_fnv));
+    v->next = NULL, v->spirv = w, v->spirv_state = SPIRV_KEPT, v->variant_of = s, v->spirv_fnv = 0;   // its own SPIR-V
     size_t n = 32 + (size_t)s->nspec * 5;
     uint8_t *buf = malloc(n);
     if (!buf) rt_fatal("gfx_shader: out of memory");
@@ -407,7 +607,7 @@ const GfxShader *gfx_shader_cs_variant(const GfxShader *s) {
         gfx_shader_key_hex(s->key, hex);
         snprintf(p, sizeof p, "%s/%s.cs.spv", prepared_dir, hex);
         uint64_t n = 0;
-        uint8_t *spv = read_file(p, &n);
+        uint8_t *spv = prepared_read(s->key, 2, &n);
         uint32_t magic = 0;
         if (spv && n >= 20) memcpy(&magic, spv, 4);
         char *res = malloc(s->reflection_size + 1);

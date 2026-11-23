@@ -26,13 +26,19 @@ add_custom_command(OUTPUT "${gen}/app_icon.c"
   COMMAND "${MKW_PYTHON}" "${root}/tools/build/icon.py" "${gen}/app_icon.c"
   DEPENDS "${root}/tools/build/icon.py"
   VERBATIM)
+# The screen-edge HUD's layout table that runtime/core/boot/patches.c includes (build.py writes it to build/obj/rt)
+add_custom_command(OUTPUT "${gen}/hud_layouts.h"
+  COMMAND "${MKW_PYTHON}" "${root}/recomp/hud_layouts.py" header "${gen}/hud_layouts.h"
+  DEPENDS "${root}/recomp/hud_layouts.py" "${root}/recomp/hud-layouts-180.tsv" "${root}/recomp/hud-classes-180.tsv"
+  VERBATIM)
 file(GLOB translations CONFIGURE_DEPENDS "${gen}/i18n/ui_text_*.c")
-add_executable(mkw ${MKW_RUNTIME_SOURCES} "${gen}/defaults.c" "${gen}/app_icon.c" ${translations})
+add_executable(mkw ${MKW_RUNTIME_SOURCES} "${gen}/defaults.c" "${gen}/app_icon.c" "${gen}/hud_layouts.h" ${translations})
 set_target_properties(mkw PROPERTIES C_STANDARD 11 CXX_STANDARD 17
   C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden
   BUILD_RPATH "@loader_path;${VULKAN_PREFIX}/lib")
 target_compile_definitions(mkw PRIVATE RT_GAME_ID="${MKW_GAME_ID}")
-target_compile_options(mkw PRIVATE -Wall -fno-strict-aliasing -march=x86-64-v3)
+# -fdeclspec: the FFX SDK's ffx_api.h (vk_tmp_ffx.cpp) marks its entry points __declspec(dllexport) everywhere (build.py)
+target_compile_options(mkw PRIVATE -Wall -fdeclspec -fno-strict-aliasing -march=x86-64-v3)
 if(MKW_FRAME_POINTERS)
   target_compile_options(mkw PRIVATE -fno-omit-frame-pointer)
 endif()

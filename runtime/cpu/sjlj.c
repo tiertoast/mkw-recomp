@@ -11,24 +11,22 @@
 // restored already, so the host jumps back to the owner's frame and the body continues at c->pc. The idea is
 // Hookshot's (GPL-3.0, docs/project/research.md); the code is ours. Every owner in MKW's main runs its work after setjmp
 // and before it returns, so the owner's own frame is enough (Hookshot also wraps owners that return first).
-#ifdef _WIN32
-#define __USE_MINGW_SETJMP_NON_SEH   // as runtime/core/kernel/kernel_int.h: longjmp restores registers, no SEH unwind
-#endif
 #ifdef __APPLE__
 #include "platform/darwin_context.h"
 typedef DarwinGuestJump GuestJump;
 #define guest_save(j) darwin_guest_save(&(j))
 #define guest_resume(j) darwin_guest_resume(&(j))
 #else
-#include <setjmp.h>
-typedef jmp_buf GuestJump;
-#define guest_save(j) setjmp(j)
-#define guest_resume(j) longjmp(j, 1)
+#include "platform/plat_jmp.h"
+typedef PlatJmp GuestJump;   // plat_jmp.h: registers restored, no SEH unwind, not ucrtbase's longjmp
+#define guest_save(j) plat_setjmp(j)
+#define guest_resume(j) plat_longjmp(j, 1)
 #endif
 
 #include "cpu.h"
 #include "dispatch.h"
 #include "host.h"
+#include "platform/plat_jmp.h"
 
 typedef struct SjSlot {
     struct SjSlot *up;   // the owner below, or NULL

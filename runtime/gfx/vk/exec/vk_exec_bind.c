@@ -16,6 +16,7 @@
 #include "vk.h"
 #include "vk_draw_internal.h"
 #include "vk_exec.h"
+#include "vk_temporal.h"
 #include "vk_reuse.h"
 #include "platform/platform.h"
 
@@ -351,9 +352,10 @@ static void tex_info(VkExec *ex, const GfxShaderRes *r, uint64_t h, int storage,
                      int *locked) {
     int td_on = td_mode();
     VkImage image;
-    if (!h || storage || !td_on) {
+    if (!h || storage || !td_on || vk_tmp_hl_redo()) {   // (the last pass again without the HUD: vk_temporal.c)
         tex_lock_once(locked);
         td_stat[3]++, tex_info_full(ex, r, h, storage, separate, out, &image);
+        if (!storage) vk_tmp_hl_seen(image);
         vk_exec_dc_read(image);
         if (ru_cap) ru_note_tex(h, image, storage);
         return;
@@ -362,7 +364,7 @@ static void tex_info(VkExec *ex, const GfxShaderRes *r, uint64_t h, int storage,
     uint32_t gen = vk_texture_slots_gen(), ep = vk_texture_epoch(), sg = vk_sampler_gen();   // before any lookup
     typeof(TD[0]) *m = &TD[(h * 0x9E3779B97F4A7C15ull ^ (uint64_t)r->type << 7 ^ (uint64_t)separate) >> 51];
     if (m->valid && m->h == h && m->type == r->type && m->separate == separate && m->sgen == sg &&
-        slot_still(&m->gen, m->tok, h, gen)) {
+        slot_still(&m->gen, m->tok, h, gen) && !vk_tmp_memo_skip(m->image)) {
         td_stat[0]++;
         if (m->epoch != ep) {   // the slot's first binding in this submission: only its storage check is due
             // unless another thread (a chunk of MKW_REPLAY_PAR, lpc1) already made it in this submission;
@@ -377,6 +379,7 @@ static void tex_info(VkExec *ex, const GfxShaderRes *r, uint64_t h, int storage,
             td_stat[1]++;
         }
         *out = m->out;
+        vk_tmp_hl_seen(m->image);
         vk_exec_dc_read(m->image);
         if (ru_cap) ru_note_tex(h, m->image, 0);
         out->imageLayout = m->image && ex->nfbl && in_fbl(ex, m->image) ? VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT
@@ -397,11 +400,12 @@ static void tex_info(VkExec *ex, const GfxShaderRes *r, uint64_t h, int storage,
     uint64_t t0 = pd_on ? plat_cycles() : 0;
     tex_lock_once(locked);
     tex_info_full(ex, r, h, storage, separate, out, &image);
+    vk_tmp_hl_seen(image);
     vk_exec_dc_read(image);
     if (ru_cap) ru_note_tex(h, image, 0);
     if (pd_on) td_stat[4] += plat_cycles() - t0;
     *m = (typeof(*m)){.h = h, .tok = tok, .gen = gen, .epoch = ep, .sgen = sg, .type = r->type,
-                      .separate = (uint8_t)separate, .valid = 1, .image = image, .out = *out};
+                      .separate = (uint8_t)separate, .valid = !vk_tmp_memo_skip(image), .image = image, .out = *out};
 }
 
 // What support_fill reads: viewport size, point size and the alpha test's reference (0 with the test off, so a
@@ -1026,7 +1030,15 @@ void bind_resources(VkExec *ex, const VkPipeInfo *info) {
             VkDescriptorSet set = B.ds_last[s];
             if (!set || B.ds_last_layout[s] != sl || DS.n[s] != dbytes || memcmp(DS.sig[s], ds, dbytes)) {
                 set = alloc_set(ex, sl);
-                write_set(info, s, set, ds, w, i0, i1);
+                // MKW_REC_SET_WRITE (perf-deck, default 1; "ab"): a set with an update template is written by the
+                // recorder thread, in ring order before its bind, instead of here on the replay thread. mp4_dc0 (Steam
+                // Deck, 4 players): 0.55 sets written a draw, ~0.5 us of the draw's 4.3 in "sets and pushes".
+                static int rsw = -1;
+                if (rsw < 0) rsw = rt_knob("REC_SET_WRITE", "1");
+                if (info->tpl[s] && i1 > i0 && RT_KNOB_ON(rsw))
+                    rec_update_tpl(vk_pipeline_update_tpl_fn(), ex->cb, vk_ctx()->device, set, info->tpl[s], ds, dbytes);
+                else
+                    write_set(info, s, set, ds, w, i0, i1);
                 B.ds_last[s] = set, B.ds_last_layout[s] = sl, DS.n[s] = dbytes;
                 memcpy(DS.sig[s], ds, dbytes);
                 BS.set_new++;

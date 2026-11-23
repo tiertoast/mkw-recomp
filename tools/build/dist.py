@@ -1,8 +1,9 @@
 """Assemble the player's folder: the runtime and its libraries, and setup/ with the tools that build the game on the
 player's machine. Nothing of the game goes in; the start screen's setup adds it.
 
-Why: the player has no Python, compiler or glslc. setup/ carries a portable CPython (python-build-standalone) with numpy
-and lz4, zig as the C compiler, glslc from conda-forge (Google's own shaderc builds are not downloadable), and the
+Why: the player has no Python, compiler or glslc. setup/ carries a portable CPython (python-build-standalone) with numpy,
+lz4 and fontTools, zig as the C compiler, glslc from conda-forge (Google's own shaderc builds are not downloadable; with it
+glslang, SPIRV-Tools and SPIRV-Cross, which tools/shaders/renodx.py uses for the HDR tone mapper), and the
 sources the setup runs (recomp/, sm86/, tools/, the runtime headers the game code includes). NVIDIA's SM86 spec does
 not go in: the setup builds it (sm86/spec/spec.py). Every download is pinned by sha256, as tools/build/windeps.py; a
 mismatch stops.
@@ -10,6 +11,7 @@ mismatch stops.
 Layout of build/dist/<target>/ (after build.py --dist):
     mkw, mkwgame.id                 the runtime (mkw.exe and its DLLs on Windows; mkwgame.* comes from the setup)
     setup/python, setup/zig, setup/glslc
+    setup/clang/                    (Linux x86-64, Windows) LLVM's own clang of zig's version: llvm_clang.py
     setup/src/                      recomp/, sm86/, tools/{build,prepare,romfs,shaders}, runtime/{cpu,core/boot/gamelib.h}
     setup/src/FILES                 the list of those files: the only ones prepare.py's keys count
     setup/lib/libmkw.dll.a          (Windows) the runtime's import library the game code library links against
@@ -35,6 +37,8 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+import llvm_clang
+
 ROOT = Path(__file__).resolve().parents[2]
 DL = ROOT / "build/dist/dl"
 CONDA = "https://conda.anaconda.org/conda-forge/"
@@ -53,12 +57,17 @@ PINS = {
         "lz4": (PYPI + "f1/01/d52c7b11eaa286d49dae619c0eec4aabc0bf3cda7a7467eb77c62c4471f3/"
                 "lz4-4.4.5-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
                 "0bba042ec5a61fa77c7e380351a61cb768277801240249841defd2ff0a10742f"),
+        "fonttools": (PYPI + "35/74/4ea331ecc65ba05a58b1e4e8ccd604c8a15565f876dfbf93fc2a2ea2e22b/"
+                      "fonttools-4.68.0-py3-none-any.whl",
+                      "d76f8fdcb6936f5e1045a0c9dd721a4bf11112e60d1e243bfa1d39f06a8b3104"),
         "shaderc": (CONDA + "linux-64/shaderc-2026.4-hcebf71c_1.conda",
                     "5cbe27520e948983863fd2f2ce59b2585d261430875c42c51a2dec823806694b"),
         "glslang": (CONDA + "linux-64/glslang-16.6.0-h980caa0_0.conda",
                     "390b9e94b29b53366673e5460b433c9daa34788f5cdabf8b30bf40cf086c60dd"),
         "spirv-tools": (CONDA + "linux-64/spirv-tools-2026.4-h7148c6a_2.conda",
                         "e8791349946b2c98ffa5cc67cf1525931e066aef8a01800d6f7c151444a3f052"),
+        "spirv-cross": (CONDA + "linux-64/spirv-cross-1.4.363.0-h4dbf13b_0.conda",
+                        "42b6f89f33064353081a9b9a87860b5ea6f9004485f7ce46e9ef851865f77d43"),
         "libstdcxx": (CONDA + "linux-64/libstdcxx-16.2.0-h934c35e_7.conda",
                       "fa7018298629fc429971fffd6ecba3d27a7b02e4e890d6a93ea01ffebe8cb745"),
         "libgcc": (CONDA + "linux-64/libgcc-16.2.0-ha9f2e26_7.conda",
@@ -75,6 +84,9 @@ PINS = {
         "lz4": (PYPI + "67/79/a4e91872ab60f5e89bfad3e996ea7dc74a30f27253faf95865771225ccba/"
                 "lz4-4.4.5-cp314-cp314-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
                 "3b84a42da86e8ad8537aabef062e7f661f4a877d1c74d65606c49d835d36d668"),
+        "fonttools": (PYPI + "35/74/4ea331ecc65ba05a58b1e4e8ccd604c8a15565f876dfbf93fc2a2ea2e22b/"
+                      "fonttools-4.68.0-py3-none-any.whl",
+                      "d76f8fdcb6936f5e1045a0c9dd721a4bf11112e60d1e243bfa1d39f06a8b3104"),
         "shaderc": (CONDA + "linux-aarch64/shaderc-2026.4-h2d14b02_1.conda",
                     "ec6a66f8c593745e8f4aca9ba0400e7a43fdd1a36257fdb4464c083075770259"),
         "glslang": (CONDA + "linux-aarch64/glslang-16.6.0-ha162a40_0.conda",
@@ -97,12 +109,17 @@ PINS = {
         "lz4": (PYPI + "18/2c/8332080fd293f8337779a440b3a143f85e374311705d243439a3349b81ad/"
                 "lz4-4.4.5-cp314-cp314-win_amd64.whl",
                 "92159782a4502858a21e0079d77cdcaade23e8a5d252ddf46b0652604300d7be"),
+        "fonttools": (PYPI + "35/74/4ea331ecc65ba05a58b1e4e8ccd604c8a15565f876dfbf93fc2a2ea2e22b/"
+                      "fonttools-4.68.0-py3-none-any.whl",
+                      "d76f8fdcb6936f5e1045a0c9dd721a4bf11112e60d1e243bfa1d39f06a8b3104"),
         "shaderc": (CONDA + "win-64/shaderc-2026.4-hef10606_1.conda",
                     "d73088bb4b4fc388252d53c1aba4522891c131b7020815198776668e47616caa"),
         "glslang": (CONDA + "win-64/glslang-16.6.0-h8fa7867_0.conda",
                     "048f538b07594cc717a14517191a81cb1d3825fdde9c573d132c158b26d15806"),
         "spirv-tools": (CONDA + "win-64/spirv-tools-2026.4-h49e36cd_2.conda",
                         "933e40fe9ca887a63ef742260f0ed801cda317354806504d864764a4ed9749e1"),
+        "spirv-cross": (CONDA + "win-64/spirv-cross-1.4.363.0-h477610d_0.conda",
+                        "213c6a76ce3723060a0fae7b3534d667f205f43e1b988488269973a7a02ad355"),
         "vc14_runtime": (CONDA + "win-64/vc14_runtime-14.51.36247-habf1de7_42.conda",
                          "8dfbfd68ebf53249d11e528cbb80ad5a2460b0c5b4636eed82ee0d3950827a3d"),
     },
@@ -112,9 +129,9 @@ PINS = {
 # tools/mod: the Mods page's import, merge, GameBanana and .ips tools (the launcher runs them; tests/launcher/test_setup.py checks
 # every tool it names is here: until 13/11/2026 none was, and the page failed with "no setup tools" in every package)
 SOURCES = ["recomp", "sm86", "tools/build/build.py", "tools/build/icon.py", "tools/prepare", "tools/mod", "tools/romfs/resolution.py",
-           "tools/i18n/catalog.py", "tools/i18n/game_texts.py", "i18n/game",
+           "tools/i18n/catalog.py", "tools/i18n/game_texts.py", "tools/i18n/game_fonts.py", "i18n/game",
            "tools/shaders/extract.py", "tools/shaders/translate.py", "tools/shaders/shaderc_lib.py",
-           "tools/shaders/pipeline_pairs.py",
+           "tools/shaders/pipeline_pairs.py", "tools/shaders/pack.py", "tools/shaders/renodx.py",
            "runtime/cpu",
            "runtime/core/boot/gamelib.h",
            "tools/github/signatures.toml"]  # fmt: skip  (the known errors tools/prepare/lastrun.py names)
@@ -258,12 +275,17 @@ def main() -> None:
     setup.mkdir(exist_ok=True)
     unpack_top(got["python"], setup / "python")
     site = setup / "python" / ("Lib/site-packages" if args.target == "windows" else "lib/python3.14/site-packages")
-    for wheel in ("numpy", "lz4"):
+    for wheel in ("numpy", "lz4", "fonttools"):  # fonttools: game_fonts.py
         unpack_wheel(got[wheel], site)
     unpack_top(got["zig"], setup / "zig")
+    if args.target in llvm_clang.PINS:
+        # the game code's chunks ~30 % faster than on zig's LLVM (tools/prepare/fastcc.py)
+        (setup / "clang").mkdir(exist_ok=True)
+        cl = llvm_clang.clang(args.target)
+        shutil.copy2(cl, setup / "clang" / cl.name)
     glslc = setup / "glslc"
     shutil.rmtree(glslc, ignore_errors=True)
-    for name in ("shaderc", "glslang", "spirv-tools", "libstdcxx", "libgcc", "vc14_runtime"):
+    for name in ("shaderc", "glslang", "spirv-tools", "spirv-cross", "libstdcxx", "libgcc", "vc14_runtime"):
         if name in got:
             unpack_conda(got[name], glslc)
     if args.target == "windows":
@@ -282,7 +304,7 @@ def main() -> None:
     print(f"{out}: {size / 2**20:.0f} MiB")
     if args.target == "linux" or (args.target == "linux-aarch64" and platform.machine() in ("aarch64", "arm64")):
         # the package's tools run here: a quick proof before a setup relies on them
-        subprocess.run([str(setup / "python/bin/python3"), "-I", "-c", "import numpy, lz4.block"], check=True)
+        subprocess.run([str(setup / "python/bin/python3"), "-I", "-c", "import numpy, lz4.block, fontTools.ttLib"], check=True)
         subprocess.run([str(setup / "zig/zig"), "version"], check=True)
 
 

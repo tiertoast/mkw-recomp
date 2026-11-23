@@ -11,8 +11,11 @@
 
 #include "cfg.h"
 #include "host.h"
+#include "vk_reflex_frame.h"
+#include "vk_temporal.h"
 #include "vk.h"
 #include "vk_defaults.h"
+#include "vk_gpu_check.h"
 #include "platform/platform.h"
 
 static VkCtx g_vk;
@@ -87,7 +90,7 @@ static int layer_present(const char *name) {
 }
 
 static int create_instance(void) {
-    const char *ext[9];
+    const char *ext[24];
     uint32_t n_ext = (uint32_t)gfx_window_vk_extensions(ext, 7);
     uint32_t ni = 0;   // HDR10 swapchains (gfx_hdr.c) need the colour spaces of VK_EXT_swapchain_colorspace
     vkEnumerateInstanceExtensionProperties(NULL, &ni, NULL);
@@ -103,6 +106,7 @@ static int create_instance(void) {
         validate = 0;
     }
     if (validate) ext[n_ext++] = VK_EXT_DEBUG_UTILS_EXTENSION_NAME;
+    vk_tmp_instance_exts(ext, &n_ext, 24);   // NGX's (vk_temporal.c)
     VkApplicationInfo app = {.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, .pApplicationName = "MKW Recomp",
                              .pEngineName = "MKW Recomp", .apiVersion = VK_API_VERSION_1_3};
     VkInstanceCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .pApplicationInfo = &app,
@@ -160,6 +164,83 @@ static int name_has(const char *s, const char *sub) {
     return 0;
 }
 
+// pick_device's rules for device i, but the queue family (which needs the window to ask about presenting); shared with
+// the start screen's check (vk_gpu_report) so both say the same. want, name: MKW_GPU_INDEX and MKW_GPU_NAME.
+static VkGpuWhy gpu_why(VkPhysicalDevice pd, const VkPhysicalDeviceProperties *p, uint32_t i, int want, const char *name,
+                        const char **ext) {
+    *ext = NULL;
+    if (want >= 0 && (int)i != want) return VK_GPU_SKIPPED;
+    if (name && *name && !name_has(p->deviceName, name)) return VK_GPU_SKIPPED;
+    if (p->apiVersion < VK_API_VERSION_1_3) return VK_GPU_OLD;
+    if ((*ext = missing_required(pd))) return VK_GPU_EXT;
+    return VK_GPU_OK;
+}
+
+// The device a usable one beats: the one MKW_GPU_INDEX names, then discrete, integrated, the rest (CPU renderers too).
+static int gpu_score(const VkPhysicalDeviceProperties *p, uint32_t i, int want) {
+    return (int)i == want ? 100 : p->deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 3
+           : p->deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 2 : 1;
+}
+
+static int gpu_want(const char **name) {
+    const char *e = cfg_get("MKW_GPU_INDEX");   // no fixed default: the best device when unset
+    *name = cfg_get("MKW_GPU_NAME");
+    return e && *e ? atoi(e) : -1;
+}
+
+void vk_gpu_report(VkInstance inst, VkGpuReport *r) {
+    memset(r, 0, sizeof *r);
+    r->best = -1;
+    VkPhysicalDevice pd[VK_GPU_REPORT_MAX];
+    uint32_t n = VK_GPU_REPORT_MAX;
+    if (vkEnumeratePhysicalDevices(inst, &n, pd) < 0) n = 0;   // VK_INCOMPLETE keeps the first VK_GPU_REPORT_MAX
+    const char *name;
+    int want = gpu_want(&name), best_score = -1;
+    for (uint32_t i = 0; i < n; i++) {
+        VkGpuInfo *g = &r->gpu[i];
+        VkPhysicalDeviceProperties p;
+        vkGetPhysicalDeviceProperties(pd[i], &p);
+        snprintf(g->name, sizeof g->name, "%s", p.deviceName);
+        g->api = p.apiVersion, g->type = p.deviceType;
+        if (p.apiVersion >= VK_API_VERSION_1_2) {   // the driver's name and version (Mesa's release, NVIDIA's)
+            VkPhysicalDeviceDriverProperties dp = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
+            VkPhysicalDeviceProperties2 p2 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &dp};
+            vkGetPhysicalDeviceProperties2(pd[i], &p2);
+            snprintf(g->driver, sizeof g->driver, "%s %s", dp.driverName, dp.driverInfo);
+        }
+        g->why = gpu_why(pd[i], &p, i, want, name, &g->ext);
+        if (g->why == VK_GPU_OK) {
+            uint32_t nq = 0;
+            vkGetPhysicalDeviceQueueFamilyProperties(pd[i], &nq, NULL);
+            VkQueueFamilyProperties qp[16];
+            if (nq > 16) nq = 16;
+            vkGetPhysicalDeviceQueueFamilyProperties(pd[i], &nq, qp);
+            int gc = 0;
+            for (uint32_t q = 0; q < nq; q++)
+                gc |= (qp[q].queueFlags & VK_QUEUE_GRAPHICS_BIT) && (qp[q].queueFlags & VK_QUEUE_COMPUTE_BIT);
+            if (!gc) g->why = VK_GPU_QUEUE;
+        }
+        if (g->why == VK_GPU_OK && gpu_score(&p, i, want) > best_score) best_score = gpu_score(&p, i, want), r->best = (int)i;
+    }
+    r->n = (int)n;
+}
+
+// A setting in whole MiB: digits only, below 2^40. Why: atoll read "abc" as 0, which lifts MKW_GPU_MEM_LIMIT's cap
+// (on an integrated GPU, the one that keeps the global OOM killer off other programs) and leaves no MKW_VRAM_MARGIN,
+// and read "-300" as a margin that wrapped past every budget, so no heap was capped. Invalid: warns, 0 returned;
+// mib may be NULL to check only.
+static int mib_setting(const char *name, const char *v, uint64_t *mib) {
+    uint64_t n = 0;
+    const char *p = v;
+    for (; *p >= '0' && *p <= '9' && n < (1ull << 40); p++) n = n * 10 + (uint64_t)(*p - '0');
+    if (p == v || *p) {
+        rt_log("vk: %s=%s is not a whole number of MiB: ignored", name, v);
+        return 0;
+    }
+    if (mib) *mib = n;
+    return 1;
+}
+
 // First discrete GPU with Vulkan 1.3, the required extensions and a graphics+present queue; MKW_GPU_INDEX (index) or
 // MKW_GPU_NAME (case-insensitive part of the name) overrides.
 static int pick_device(void) {
@@ -168,20 +249,19 @@ static int pick_device(void) {
     if (!n) { rt_log("vk: no Vulkan device"); return 0; }
     VkPhysicalDevice *pd = calloc(n, sizeof *pd);
     vkEnumeratePhysicalDevices(g_vk.instance, &n, pd);
-    const char *e = cfg_get("MKW_GPU_INDEX");   // no fixed default: the best device when unset
-    int want = e && *e ? atoi(e) : -1;
-    const char *name = cfg_get("MKW_GPU_NAME");
+    const char *name;
+    int want = gpu_want(&name);
     int best = -1, best_score = -1;
     for (uint32_t i = 0; i < n; i++) {
         VkPhysicalDeviceProperties p;
         vkGetPhysicalDeviceProperties(pd[i], &p);
         rt_log("vk: gpu %u: %s (type %d, api %u.%u.%u)", i, p.deviceName, (int)p.deviceType, VK_API_VERSION_MAJOR(p.apiVersion),
                VK_API_VERSION_MINOR(p.apiVersion), VK_API_VERSION_PATCH(p.apiVersion));
-        if (want >= 0 && (int)i != want) continue;
-        if (name && *name && !name_has(p.deviceName, name)) continue;
-        if (p.apiVersion < VK_API_VERSION_1_3) { rt_log("vk: gpu %u skipped: Vulkan below 1.3", i); continue; }
-        const char *miss = missing_required(pd[i]);
-        if (miss) { rt_log("vk: gpu %u skipped: missing extension %s", i, miss); continue; }
+        const char *miss;
+        VkGpuWhy why = gpu_why(pd[i], &p, i, want, name, &miss);
+        if (why == VK_GPU_SKIPPED) continue;
+        if (why == VK_GPU_OLD) { rt_log("vk: gpu %u skipped: Vulkan below 1.3", i); continue; }
+        if (why == VK_GPU_EXT) { rt_log("vk: gpu %u skipped: missing extension %s", i, miss); continue; }
         uint32_t nq = 0;
         vkGetPhysicalDeviceQueueFamilyProperties(pd[i], &nq, NULL);
         VkQueueFamilyProperties *qp = calloc(nq ? nq : 1, sizeof *qp);
@@ -189,8 +269,7 @@ static int pick_device(void) {
         uint32_t fam = find_gfx_family(pd[i], qp, nq);
         free(qp);
         if (fam == UINT32_MAX) { rt_log("vk: gpu %u skipped: no graphics+compute+present queue family", i); continue; }
-        int score = (int)i == want ? 100 : p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 3
-                  : p.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 2 : 1;
+        int score = gpu_score(&p, i, want);
         if (score > best_score) { best_score = score; best = (int)i; }
     }
     if (best < 0) {
@@ -247,7 +326,10 @@ typedef struct {
     VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR lr;
     VkPhysicalDeviceMapMemoryPlacedFeaturesEXT placed;
     VkPhysicalDevicePipelineExecutablePropertiesFeaturesKHR pexe;
-    VkPhysicalDevicePresentIdFeaturesKHR pid;
+    VkPhysicalDevicePresentIdFeaturesKHR presentid;
+    VkPhysicalDeviceOpticalFlowFeaturesNV oflow;
+    VkPhysicalDeviceComputeShaderDerivativesFeaturesKHR compute_derivatives;
+    VkPhysicalDeviceComputeOccupancyPriorityFeaturesNV occ;
     VkPhysicalDevicePresentWaitFeaturesKHR pwait;
 } FeatureChain;
 
@@ -258,6 +340,7 @@ static int create_device(void) {
     vkEnumerateDeviceExtensionProperties(g_vk.phys, NULL, &ne, ep);
     const char *ext[48];   // every optional extension at once nears 32
     uint32_t n_ext = 0;
+    int has_compute_derivatives = 0;
     for (size_t i = 0; i < sizeof k_required_ext / sizeof *k_required_ext; i++) ext[n_ext++] = k_required_ext[i];
 
     FeatureChain *c = calloc(1, sizeof *c);
@@ -270,6 +353,17 @@ static int create_device(void) {
     CHAIN(clip, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_CLIP_CONTROL_FEATURES_EXT);
 #define OPTIONAL_EXT(flag, name, member, stype) do { \
         if (has_ext(ep, ne, name)) { g_vk.flag = 1; ext[n_ext++] = name; CHAIN(member, stype); } } while (0)
+    // Recent DXC gives the SDK's SPD QuadReadAcross operations explicit linear compute-quad semantics. Keep the
+    // optional capability confined to source-provider experiments; ordinary shipped provider/device defaults stay.
+    const char *ffx_library = cfg_get("MKW_FFX_FG_LIBRARY");
+    if (!ffx_library || !*ffx_library) ffx_library = cfg_get("MKW_FFX_LIBRARY");
+    const char *compute_derivatives = cfg_get("MKW_FFX_COMPUTE_DERIV");
+    if (ffx_library && *ffx_library && !(compute_derivatives && !strcmp(compute_derivatives,"0")) &&
+        has_ext(ep, ne, VK_KHR_COMPUTE_SHADER_DERIVATIVES_EXTENSION_NAME)) {
+        has_compute_derivatives = 1;
+        ext[n_ext++] = VK_KHR_COMPUTE_SHADER_DERIVATIVES_EXTENSION_NAME;
+        CHAIN(compute_derivatives, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COMPUTE_SHADER_DERIVATIVES_FEATURES_KHR);
+    }
     OPTIONAL_EXT(has_custom_border_color, VK_EXT_CUSTOM_BORDER_COLOR_EXTENSION_NAME, cbc, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_CUSTOM_BORDER_COLOR_FEATURES_EXT);
     OPTIONAL_EXT(has_eds, VK_EXT_EXTENDED_DYNAMIC_STATE_EXTENSION_NAME, eds, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT);
     OPTIONAL_EXT(has_eds2, VK_EXT_EXTENDED_DYNAMIC_STATE_2_EXTENSION_NAME, eds2, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_2_FEATURES_EXT);
@@ -280,6 +374,14 @@ static int create_device(void) {
     OPTIONAL_EXT(has_provoking_vertex, VK_EXT_PROVOKING_VERTEX_EXTENSION_NAME, pv, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROVOKING_VERTEX_FEATURES_EXT);
     OPTIONAL_EXT(has_robustness2, VK_EXT_ROBUSTNESS_2_EXTENSION_NAME, rob2, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ROBUSTNESS_2_FEATURES_EXT);
     OPTIONAL_EXT(has_device_fault, VK_EXT_DEVICE_FAULT_EXTENSION_NAME, fault, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT);
+    // Frame generation's optional device pieces (optical flow, occupancy priority, a second queue) only when it is
+    // asked for at start: a device every player creates keeps main's extensions (PR 462 review). Turned on later in
+    // the menu, frame generation works without them (the flow engine's own optical flow, one queue).
+    const int fg_start = vk_fg_wanted();
+    const char *nvof = cfg_get("MKW_FG_NVOF");   // =1 asks for it without frame generation (--probe-oflow)
+    if ((fg_start || (nvof && !strcmp(nvof, "1"))) && rt_knob("FG_NVOF", "1")) {
+        OPTIONAL_EXT(has_oflow, VK_NV_OPTICAL_FLOW_EXTENSION_NAME, oflow, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_OPTICAL_FLOW_FEATURES_NV);
+    }
     // Task and mesh programs; without it their draws are skipped.
     OPTIONAL_EXT(has_mesh, VK_EXT_MESH_SHADER_EXTENSION_NAME, mesh, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT);
     // A pipeline built for fewer colour targets than its pass has (depth-only draws in MKW's 6-target G-buffer pass:
@@ -310,6 +412,14 @@ static int create_device(void) {
         ext[n_ext++] = VK_EXT_MAP_MEMORY_PLACED_EXTENSION_NAME;
         ext[n_ext++] = VK_KHR_MAP_MEMORY_2_EXTENSION_NAME;
         CHAIN(placed, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAP_MEMORY_PLACED_FEATURES_EXT);
+    }
+#endif
+#ifndef _WIN32
+    if (has_ext(ep, ne, VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME) &&   // zero-copy pools (vk_mem_zc.c)
+        has_ext(ep, ne, VK_EXT_EXTERNAL_MEMORY_DMA_BUF_EXTENSION_NAME)) {
+        g_vk.has_dma_buf = 1;
+        ext[n_ext++] = VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME;
+        ext[n_ext++] = VK_EXT_EXTERNAL_MEMORY_DMA_BUF_EXTENSION_NAME;
     }
 #endif
     if (has_ext(ep, ne, VK_EXT_EXTERNAL_MEMORY_HOST_EXTENSION_NAME)) {
@@ -350,22 +460,41 @@ static int create_device(void) {
         gpl_link = tail;
         CHAIN(gpl, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_FEATURES_EXT);
     }
-    // MKW_LATENCY only (vk_latency.c): when each picture reached the screen
-    int want_pw = vk_lat_on() && has_ext(ep, ne, VK_KHR_PRESENT_ID_EXTENSION_NAME) &&
-                  has_ext(ep, ne, VK_KHR_PRESENT_WAIT_EXTENSION_NAME);
-    if (want_pw) {
-        ext[n_ext++] = VK_KHR_PRESENT_ID_EXTENSION_NAME;
-        ext[n_ext++] = VK_KHR_PRESENT_WAIT_EXTENSION_NAME;
-        CHAIN(pid, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR);
-        CHAIN(pwait, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR);
-    }
+    vk_tmp_device_exts(g_vk.instance, g_vk.phys, ep, ne, ext, &n_ext, 48);   // NGX's (vk_temporal.c)
+    // NVIDIA Reflex (vk_reflex_frame.c): VK_NV_low_latency2, and VK_KHR_present_id so its markers name the presents.
+    // Only when MKW_REFLEX is not off at start: with it the swapchain is made with latencyModeEnable, which changes
+    // the driver's present path for every NVIDIA player (PR 462 review). Turned on later in the menu: after a restart.
+    const int rfx_start = strcmp(cfg_value("MKW_REFLEX"), "off") != 0;
+    for (uint32_t i = 0; i < ne; i++)
+        if (!strcmp(ep[i].extensionName, VK_NV_LOW_LATENCY_2_EXTENSION_NAME)) {
+            g_vk.low_latency2_have = 1;
+            if (rfx_start && n_ext < 46)
+                g_vk.low_latency2_spec = ep[i].specVersion, ext[n_ext++] = VK_NV_LOW_LATENCY_2_EXTENSION_NAME;
+        }
+    // VK_KHR_present_id and present_wait as in main: only for what reads them (Reflex's markers, the vblank clock of
+    // frame generation in gfx_present.c, MKW_LATENCY), never for every player; RADV hung on present waits (#43, #50).
+    const char *pl = cfg_get("MKW_PHASE_LOCK");
+    const int pl_forced = pl && *pl && strcmp(pl, "0");
+    const int want_wait = vk_lat_on() || pl_forced || (fg_start && !(pl && !strcmp(pl, "0")));
+    if (want_wait || g_vk.low_latency2_spec)
+        OPTIONAL_EXT(has_present_id, VK_KHR_PRESENT_ID_EXTENSION_NAME, presentid, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR);
+    if (g_vk.has_present_id && want_wait)   // when each present reached the display: the vblank phase (gfx_present.c)
+        OPTIONAL_EXT(has_present_wait, VK_KHR_PRESENT_WAIT_EXTENSION_NAME, pwait,
+                     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR);
+    // frame generation's compute at a lower SM occupancy beside the game's work (vk_framegen.c, MKW_FG_OCCUPANCY)
+    if (fg_start)
+        OPTIONAL_EXT(has_occupancy, VK_NV_COMPUTE_OCCUPANCY_PRIORITY_EXTENSION_NAME, occ,
+                     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COMPUTE_OCCUPANCY_PRIORITY_FEATURES_NV);
     free(ep);
 
     // The driver fills the chain with what it supports; the same chain then enables all of it (robustBufferAccess
     // stays on: guest shaders index constant buffers freely and out-of-range reads must stay harmless).
     vkGetPhysicalDeviceFeatures2(g_vk.phys, &c->f2);
+    if (ffx_library && *ffx_library)
+        rt_log("vk: source FSR provider compute-quad derivatives: extension %d, linear %d, quads %d",
+               has_compute_derivatives, c->compute_derivatives.computeDerivativeGroupLinear,
+               c->compute_derivatives.computeDerivativeGroupQuads);
     vk_caps_features(&c->f2.features);
-    int has_pw = want_pw && c->pid.presentId && c->pwait.presentWait;
     if (gpl_link) {
         VkPhysicalDeviceGraphicsPipelineLibraryPropertiesEXT gp = {
             .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_PROPERTIES_EXT};
@@ -394,7 +523,12 @@ static int create_device(void) {
     else if (!h->geometryShader) miss = "geometryShader";
     else if (!h->textureCompressionBC) miss = "textureCompressionBC";
     if (miss) { rt_log("vk: required feature missing on %s: %s", g_vk.props.deviceName, miss); free(c); return 0; }
+    if (g_vk.has_present_id && !c->presentid.presentId) g_vk.has_present_id = 0;
+    if (g_vk.has_occupancy && !c->occ.computeOccupancyPriority) g_vk.has_occupancy = 0;
+    if (g_vk.has_present_wait && (!c->pwait.presentWait || !g_vk.has_present_id)) g_vk.has_present_wait = 0;
     g_vk.has_buffer_device_address = c->f12.bufferDeviceAddress;
+    g_vk.has_8bit_storage = c->f12.storageBuffer8BitAccess;
+    g_vk.has_ssbo_nonuniform = c->f12.shaderStorageBufferArrayNonUniformIndexing && c->f12.descriptorBindingPartiallyBound;
     g_vk.has_placed = has_placed && c->placed.memoryMapPlaced && c->placed.memoryUnmapReserve;
     c->placed.memoryMapRangePlaced = VK_FALSE;   // whole allocations only
     g_vk.has_astc_ldr = h->textureCompressionASTC_LDR;
@@ -409,7 +543,37 @@ static int create_device(void) {
                has_fbl && c->fbl.attachmentFeedbackLoopLayout, has_lr && c->lr.dynamicRenderingLocalRead);
     }
 
-    float prio[2] = {1.0f, 1.0f};
+    float prio = 1.0f, prios[3] = {1.0f, 1.0f, 1.0f};
+    // Frame generation's work (its copies aside), its blits and its presents go to a second queue of the graphics
+    // family (vk_framegen.c): on the game's queue each game submission waited behind the last frame's generation
+    // (1.8-2.4 ms of GPU at 4K), and the game's fence waits pushed 4 % of its frames past 20 ms (ab-flip0, 15/11/2026).
+    // NX2navi makes queues of its own for its frame generation the same way. Only with frame generation asked for at
+    // start (MKW_FG_QUEUE=1 forces it, =0 never): without it the device keeps main's one queue.
+    uint32_t gq = 1;
+    g_vk.of_family = VK_QUEUE_FAMILY_IGNORED;
+    {
+        uint32_t nf = 0;
+        vkGetPhysicalDeviceQueueFamilyProperties(g_vk.phys, &nf, NULL);
+        VkQueueFamilyProperties qp[16];
+        if (nf > 16) nf = 16;
+        vkGetPhysicalDeviceQueueFamilyProperties(g_vk.phys, &nf, qp);
+        const char *e = cfg_get("MKW_FG_QUEUE");
+        int split = e && *e ? strcmp(e, "0") != 0 : fg_start;
+        if (g_vk.gfx_family < nf && qp[g_vk.gfx_family].queueCount >= 2 && split) gq = 2;
+        if (g_vk.has_oflow && c->oflow.opticalFlow) {
+            for (uint32_t i = 0; i < nf; i++)
+                if (qp[i].queueCount && (qp[i].queueFlags & VK_QUEUE_OPTICAL_FLOW_BIT_NV)) { g_vk.of_family = i; break; }
+        }
+        if (g_vk.of_family == VK_QUEUE_FAMILY_IGNORED) g_vk.has_oflow = 0;
+        // MKW_FG_QUEUE_PRIO (0..1, default 0): the game's queue goes first where both have work. The game waits for
+        // its GPU work inside its frame, so generation running beside it lengthened its frames; a made frame has
+        // half a game frame to be ready
+        const char *pe = cfg_get("MKW_FG_QUEUE_PRIO");
+        prios[1] = pe ? (float)atof(pe) : 0.0f;
+        if (prios[1] < 0.0f) prios[1] = 0.0f;
+        if (prios[1] > 1.0f) prios[1] = 1.0f;
+    }
+    if (gq == 1) prios[1] = 1.0f;   // index 1 is then the presents' queue, not frame generation's
     // MKW_PRESENT_QUEUE (default 1 on macOS, 0 elsewhere; "ab"): a second queue of the graphics family for the
     // presents. NVK on macOS presents in software (NullMoth's nvk-metal-wsi.patch, sw_device): Mesa's
     // wsi_common_queue_present waits on the CPU for the GPU to finish, then copies the image into the drawable, and
@@ -423,32 +587,43 @@ static int create_device(void) {
 #else
     int pq_want = pq && *pq && strcmp(pq, "0");
 #endif
-    int two = g_vk.gfx_family_queues >= 2 && pq_want;
-    VkDeviceQueueCreateInfo qi[2] = {
+    // The presents' queue comes after frame generation's, when the family has one more (NullMoth NVK: 4).
+    int own_pq = pq_want && g_vk.gfx_family_queues >= gq + 1;
+    VkDeviceQueueCreateInfo qi[3] = {
         {.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueFamilyIndex = g_vk.gfx_family,
-         .queueCount = two ? 2u : 1u, .pQueuePriorities = prio}};
+         .queueCount = gq + (own_pq ? 1u : 0u), .pQueuePriorities = prios}};
     uint32_t nqi = 1;
     if (g_vk.xfer_family != g_vk.gfx_family) {
         qi[1] = (VkDeviceQueueCreateInfo){.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
-                                          .queueFamilyIndex = g_vk.xfer_family, .queueCount = 1, .pQueuePriorities = prio};
+                                          .queueFamilyIndex = g_vk.xfer_family, .queueCount = 1, .pQueuePriorities = &prio};
         nqi = 2;
     }
+    if (g_vk.has_oflow && g_vk.of_family != g_vk.gfx_family && g_vk.of_family != g_vk.xfer_family)
+        qi[nqi++] = (VkDeviceQueueCreateInfo){.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
+            .queueFamilyIndex = g_vk.of_family, .queueCount = 1, .pQueuePriorities = &prio};
     VkDeviceCreateInfo di = {.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, .pNext = &c->f2, .queueCreateInfoCount = nqi,
                              .pQueueCreateInfos = qi, .enabledExtensionCount = n_ext, .ppEnabledExtensionNames = ext};
     vk_guard_gpu_ok();
     VkResult r = vkCreateDevice(g_vk.phys, &di, NULL, &g_vk.device);
     free(c);
     if (r != VK_SUCCESS) { rt_log("vk: vkCreateDevice failed (%d)", (int)r); return 0; }
-    vk_lat_device(g_vk.device, has_pw);
+    vk_lat_device(g_vk.device, g_vk.has_present_wait);   // MKW_LATENCY's waiter (vk_latency.c)
     vk_pstate_init(g_vk.phys);
     vkGetDeviceQueue(g_vk.device, g_vk.gfx_family, 0, &g_vk.gfx_queue);
+    g_vk.fg_queue = g_vk.gfx_queue;
+    if (gq == 2) vkGetDeviceQueue(g_vk.device, g_vk.gfx_family, 1, &g_vk.fg_queue);
+    rt_log("vk: frame generation's queue: %s", gq == 2 ? "the graphics family's second" : "the game's (one queue)");
     g_vk.present_queue = g_vk.gfx_queue;
-    if (two) vkGetDeviceQueue(g_vk.device, g_vk.gfx_family, 1, &g_vk.present_queue);
+    if (own_pq) vkGetDeviceQueue(g_vk.device, g_vk.gfx_family, gq, &g_vk.present_queue);
     rt_log("vk: presents %s (MKW_PRESENT_QUEUE=%s, %u queues in the graphics family)",
-           two ? "on a queue of their own" : "on the graphics queue under the queue lock", pq ? pq : "unset",
+           own_pq ? "on a queue of their own" : "on the graphics queue under the queue lock", pq ? pq : "unset",
            g_vk.gfx_family_queues);
     if (g_vk.xfer_family != g_vk.gfx_family) vkGetDeviceQueue(g_vk.device, g_vk.xfer_family, 0, &g_vk.xfer_queue);
     else { g_vk.xfer_queue = g_vk.gfx_queue; g_vk.xfer_shared = 1; }
+    if (g_vk.has_oflow) {
+        vkGetDeviceQueue(g_vk.device, g_vk.of_family, 0, &g_vk.of_queue);
+        rt_log("vk: hardware optical-flow queue family %u (MKW_FG_NVOF)", g_vk.of_family);
+    }
 
     VkPhysicalDeviceExternalMemoryHostPropertiesEXT emh = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_MEMORY_HOST_PROPERTIES_EXT};
     VkPhysicalDeviceProperties2 p2 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &emh};
@@ -475,14 +650,16 @@ static int create_device(void) {
     VkPhysicalDeviceProperties dp;
     vkGetPhysicalDeviceProperties(g_vk.phys, &dp);
     const char *lim = cfg_get("MKW_GPU_MEM_LIMIT");
+    if (lim && !mib_setting("MKW_GPU_MEM_LIMIT", lim, NULL)) lim = NULL;   // as unset: the default cap
     char lim_ram[24];
+    VkPhysicalDeviceIDProperties id = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES};
+    VkPhysicalDeviceProperties2 pid = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &id};
+    vkGetPhysicalDeviceProperties2(g_vk.phys, &pid);
+    // Always asked, also on a discrete GPU: it tells the platform layer which adapter plat_gpu_process_vram_mib reads.
+    uint64_t carve = plat_gpu_vram_mib(dp.vendorID, dp.deviceID, id.deviceLUIDValid ? id.deviceLUID : NULL);
     if (!lim && dp.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU) {
         float used, total = 0, proc;
         plat_mem_info(&used, &total, &proc);
-        VkPhysicalDeviceIDProperties id = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES};
-        VkPhysicalDeviceProperties2 p2 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &id};
-        vkGetPhysicalDeviceProperties2(g_vk.phys, &p2);
-        uint64_t carve = plat_gpu_vram_mib(dp.vendorID, dp.deviceID, id.deviceLUIDValid ? id.deviceLUID : NULL);
         snprintf(lim_ram, sizeof lim_ram, "%llu",
                  (unsigned long long)vk_default_mem_limit_mib(total > 0 ? (uint64_t)total : 0, carve));
         rt_log("vk: integrated GPU, %llu MiB carved out of RAM by the firmware: memory cap %s MiB", (unsigned long long)carve,
@@ -518,7 +695,9 @@ static int create_device(void) {
         VkPhysicalDeviceMemoryProperties2 p2 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2, .pNext = &b};
         vkGetPhysicalDeviceMemoryProperties2(g_vk.phys, &p2);
         const char *mg = cfg_get("MKW_VRAM_MARGIN");
-        VkDeviceSize margin = (VkDeviceSize)(mg ? atoll(mg) : 300) << 20;
+        uint64_t margin_mib = 300;
+        if (mg) mib_setting("MKW_VRAM_MARGIN", mg, &margin_mib);   // invalid: kept at 300
+        VkDeviceSize margin = (VkDeviceSize)margin_mib << 20;
         int any = 0;
         for (uint32_t h = 0; h < g_vk.mem_props.memoryHeapCount; h++) {
             VkDeviceSize size = g_vk.mem_props.memoryHeaps[h].size;
@@ -549,8 +728,9 @@ static long g_errors_total;     // outlives the device so the probe can print it
 
 static void destroy_all(void) {
     gfx_window_release_vk();
+    vk_rfx_shutdown();
     if (g_vk.device) vk_device_wait_idle(g_vk.device);
-    if (g_vk.device) vk_astc_release(), vk_crumbs_release();
+    if (g_vk.device) vk_astc_release(), vk_crumbs_release(), vk_tmp_shutdown();
     if (g_vk.timeline) vkDestroySemaphore(g_vk.device, g_vk.timeline, NULL);
     vk_headroom_stop();
     vk_tex_pool_stop();
@@ -574,7 +754,8 @@ int vk_init(void) {
     if (!g_ready) {
         memset(&g_vk, 0, sizeof g_vk);
         if (create_instance() && pick_device() && create_device())
-            g_ready = 1, vk_crumbs_init(), vk_headroom_start(), vk_tex_pool_start();
+            g_ready = 1, vk_crumbs_init(), vk_headroom_start(), vk_tex_pool_start(), vk_tmp_device_init(),
+            vk_rfx_init(g_vk.low_latency2_spec);
         else destroy_all();
     }
     int ok = g_ready;

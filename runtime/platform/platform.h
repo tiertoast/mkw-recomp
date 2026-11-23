@@ -81,6 +81,11 @@ enum { PLAT_PRIO_IDLE = -15, PLAT_PRIO_LOWEST = -2, PLAT_PRIO_BELOW_NORMAL = -1,
 void plat_thread_priority(int prio);
 void plat_thread_set_priority(PlatThread *t, int prio);
 int plat_thread_priority_get(void);       // the calling thread's level
+// Real time for the calling thread, 1 when it got it: one thread at a time, one that works for less than its period and
+// then sleeps (100 ms without sleeping end it). Linux only (linux.c says how); elsewhere 0 and HIGHEST is the way.
+// Before the thread returns it calls plat_thread_realtime_end, for a later thread to be able to ask.
+int plat_thread_realtime(void);
+void plat_thread_realtime_end(void);
 void plat_yield(void);                    // gives the rest of the time slice to another ready thread
 static inline void plat_pause(void) {     // spin-wait hint
 #if defined(__x86_64__) || defined(_M_X64)
@@ -119,6 +124,9 @@ static inline uint64_t plat_scaled(PlatScale s, uint64_t t) {
     return t * s.q + (uint64_t)(((unsigned __int128)t * s.f) >> 64);
 }
 void plat_sleep_ns(uint64_t ns);          // returns no earlier than ns later; overshoot well under 1 ms
+// Frame pacing against an absolute plat_now_ns deadline: high-resolution wait, then yield across the timer's wake-up
+// margin. A deadline in the past returns immediately, so a stalled frame does not add another relative sleep.
+void plat_sleep_until_ns(uint64_t deadline);
 // Sleeps about ns on the OS's high-resolution timer without spinning: wakes up to PLAT_WAIT_LATE_NS late, never early.
 void plat_wait_ns(uint64_t ns);
 #ifdef _WIN32
@@ -149,6 +157,7 @@ int plat_mutex_trylock(PlatMutex *m);     // 1 when acquired
 void plat_mutex_unlock(PlatMutex *m);
 int plat_lock_report(int holds, char *buf, int size);   // MKW_LOCK_PROF=1: the locks waited on (holds, Linux only: kept
                                                        // while a thread slept on them) longest since the last call
+uint64_t plat_lock_waited_ns(void);   // MKW_LOCK_PROF=1: this thread's lock waits so far, summed (0 off)
 void plat_mutex_lock_shared(PlatMutex *m);
 int plat_mutex_trylock_shared(PlatMutex *m);   // 1 when acquired
 void plat_mutex_unlock_shared(PlatMutex *m);
@@ -231,11 +240,29 @@ void *plat_mem_alloc(size_t n);
 int plat_mem_commit(uint64_t addr, size_t n);             // read-write pages inside a reserved range; 1 on success
 int plat_mem_decommit(uint64_t addr, uint64_t n);          // contents dropped: committed again, the pages read zero
 int plat_mem_protect(uint64_t addr, uint64_t n, int prot); // committed pages only; 1 on success
+// Committed pages' contents dropped from RAM, their state and protection kept: they read zero when made accessible
+// again (Linux, MADV_DONTNEED). 1 on success; 0 where the platform cannot (Windows, for now).
+int plat_mem_drop(uint64_t addr, uint64_t n);
 int plat_mem_replace_anon(uint64_t addr, uint64_t n);      // fresh read-write pages over a range (Linux); 1 on success
+// A label for an anonymous range in /proc/self/smaps ("[anon:NAME]", Linux), so a memory census (tools/run/memwatch.py)
+// tells the game's memory, the runtime's and the driver's apart; a no-op elsewhere or on failure.
+void plat_mem_name(const void *p, size_t n, const char *name);
+// Bytes of the page-aligned range [p, p+n) in RAM now (mincore, Linux); -1 where it cannot be told. For diagnostics.
+int64_t plat_mem_resident(const void *p, size_t n);
 // Writes n bytes at addr through the page protection (committed pages of a reservation, even inaccessible ones), as the
 // kernel would; no fault reaches the hooks. 1 on success; 0 where the platform cannot (Windows).
 int plat_mem_poke(uint64_t addr, const void *src, size_t n);
 int plat_mem_peek(void *dst, uint64_t addr, size_t n);      // reads through the protection (Linux; Windows: memcpy)
+// Memory the GPU can import as a dma-buf and that can stand in for pages of a reservation (Linux: a memfd and its
+// udmabuf; vk_mem_zc.c). dmabuf goes to the importer, which owns it; map is a read-write view kept until the close.
+typedef struct PlatShared { int memfd, dmabuf; uint8_t *map; uint64_t size; } PlatShared;
+int plat_shared_open(uint64_t size, PlatShared *s, const char **why);   // 0: not here, why says what is missing
+void plat_shared_close(PlatShared *s);   // pages still mapped by plat_mem_share keep their memory
+// The committed pages [addr, addr + n) become s's at off, read-write, with every byte as s has it: the caller copied
+// them in and kept writers away meanwhile. The write watch goes on over them with no page marked as written.
+// 1 on success; 0: nothing changed; -1: the range is lost.
+int plat_mem_share(uint64_t addr, uint64_t n, const PlatShared *s, uint64_t off);
+uint8_t *plat_mem_shared_at(uint64_t addr);   // the view of the page of addr when plat_mem_share put it there, or NULL
 int64_t plat_threads_cpu_ns_named(const char *name);   // CPU time of this process's threads so named; -1 unknown
 // A write-fault hook that runs before the others and also gets the faulting host instruction (diagnostic write
 // watches, nvn2.c MKW_GEN_WATCH); 1: handled, the write retries.
@@ -292,6 +319,10 @@ typedef struct {
     uintptr_t ret;             // rip in no module: the word at rsp, the caller's return address after a wild call
 } PlatCrash;
 void plat_crash_hook(void (*fn)(const PlatCrash *c));
+// Windows: the hardware-enforced stack protection (CET shadow stacks) policy of this process into *flags
+// (PROCESS_MITIGATION_USER_SHADOW_STACK_POLICY; bit 0 enabled) and 0; a Windows error code when it cannot be read;
+// -1 on Linux. Logged at start: a silent 0xC0000409 exit was seen only on Windows.
+int plat_shadow_stack(unsigned *flags);
 int plat_mem_read(uint64_t addr, void *out, size_t n);    // copies n bytes, 0 instead of faulting on unmapped memory
 int plat_mem_readable(uint64_t addr, uint64_t n);         // every page of [addr, addr + n) can be read; no fault
 void *plat_aligned_alloc(size_t size, size_t align);      // free with plat_aligned_free; NULL on failure
@@ -359,6 +390,9 @@ static inline int64_t plat_ftell64(FILE *f) { return (int64_t)ftello(f); }
 #endif
 void plat_file_delete(const char *path);
 int64_t plat_file_size(const char *path);                 // bytes of a file, -1 when missing or unreadable
+// Last write time of a file or a directory in the OS's units (as PlatFileId.write_time), only to compare two paths of
+// one volume; 0 when missing. A directory's moves when an entry in it is created, renamed or removed.
+uint64_t plat_path_write_time(const char *path);
 int plat_file_set_readonly(const char *path, int on);     // sets or clears the read-only attribute; 1 on success
 // An exclusive lock on path (created if missing), held until the process ends: 1 taken, 0 when another process holds
 // it, -1 when the file cannot be opened. The OS drops it when the process dies, however it dies.
@@ -381,6 +415,9 @@ void plat_file_close(PlatFile *f);
 // Bytes read at off (0 at or past the end of the file), -1 on an I/O error, -2 when the OS refused to write into buf
 // (a read-only page).
 int64_t plat_file_pread(PlatFile *f, void *buf, uint32_t n, uint64_t off);
+// A read-write file of the runtime's own in dir, gone when the process ends however it ends (Linux: never linked);
+// NULL where the platform cannot (Windows, for now). For pages taken out of RAM (core/memory/memory_spill.c).
+PlatFile *plat_file_scratch(const char *dir);
 // What changes when the file is replaced or written: its volume, file id, size, last write and creation (on Linux,
 // status change) times in the OS's units. 0 on failure.
 typedef struct { uint64_t volume, file_id, size, write_time, create_time; } PlatFileId;
@@ -479,6 +516,9 @@ void plat_gpu_load(PlatLoad *l, float *load_pct, float *vram_used_mb);
 // its RAM), for the adapter with Vulkan's vendor and device ids (Linux: amdgpu's mem_info_vram_total) or deviceLUID
 // (Windows: DXGI's DedicatedVideoMemory). 0 when unknown.
 uint64_t plat_gpu_vram_mib(uint32_t vendor, uint32_t device, const uint8_t *luid);
+// Dedicated video memory this process uses as the OS counts it, in MiB (Windows: DXGI QueryVideoMemoryInfo, local
+// segment, for the adapter plat_gpu_vram_mib saw); 0 when unknown (Linux).
+uint64_t plat_gpu_process_vram_mib(void);
 // Physical memory in MB: in use and installed on the machine, and this process's working set.
 void plat_mem_info(float *used_mb, float *total_mb, float *proc_mb);
 // This process's memory in bytes: resident (the working set) and private (Windows: committed private bytes; Linux: the
@@ -486,4 +526,6 @@ void plat_mem_info(float *used_mb, float *total_mb, float *proc_mb);
 void plat_process_memory(uint64_t *resident, uint64_t *private_bytes);
 // Hands the C heap's free pages back to the system after a large release of small blocks.
 void plat_heap_trim(void);
+// The C heap in bytes: in use, free inside it, and what it has mapped (all arenas); 0 when unknown (Windows).
+void plat_heap_stats(uint64_t *in_use, uint64_t *free_bytes, uint64_t *mapped);
 

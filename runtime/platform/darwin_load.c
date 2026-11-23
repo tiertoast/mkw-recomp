@@ -133,3 +133,15 @@ uint64_t plat_gpu_vram_mib(uint32_t vendor, uint32_t device, const uint8_t *luid
     IOObjectRelease(it);
     return result > 0 ? (uint64_t)result : 0;
 }
+
+// ---- added with upstream 0.1.18 (platform.h)
+
+// The default malloc zone's statistics: in use, free inside what it holds, and what it holds from the system.
+void plat_heap_stats(uint64_t *in_use, uint64_t *free_bytes, uint64_t *mapped) {
+    malloc_statistics_t st = {0};
+    malloc_zone_statistics(NULL, &st);
+    *in_use = st.size_in_use, *mapped = st.size_allocated;
+    *free_bytes = st.size_allocated > st.size_in_use ? st.size_allocated - st.size_in_use : 0;
+}
+
+uint64_t plat_gpu_process_vram_mib(void) { return 0; }   // not told by the OS here
